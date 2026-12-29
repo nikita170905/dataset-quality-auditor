@@ -1,3 +1,7 @@
+import DuplicateAnalysisSummary from "./DuplicateAnalysisSummary";
+import CheckConfidencePanel from "./CheckConfidencePanel";
+import SchemaAndOutlierSummary from "./SchemaAndOutlierSummary";
+
 const badgeStyles = {
   base: {
     display: "inline-flex",
@@ -340,6 +344,11 @@ function ResultsPanel({ result }) {
           </div>
         </div>
 
+        <SchemaAndOutlierSummary
+          schemaValidation={result.schema_validation}
+          outliers={result.outliers}
+        />
+
         <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
           <div style={styles.section}>
             <h3 style={styles.sectionTitle}>Class distribution</h3>
@@ -404,6 +413,9 @@ function ResultsPanel({ result }) {
   const semanticInconsistencies = Array.isArray(result.semantic_inconsistencies) ? result.semantic_inconsistencies : [];
   const labelNoiseIssues = Array.isArray(result.label_noise_issues) ? result.label_noise_issues : [];
   const spuriousCorrelations = result.spurious_correlations ?? {};
+  const checkStatus = result.check_status ?? {};
+  const statusDescription = (status) =>
+    status === "failed" ? "Check failed" : status === "skipped" ? "Check skipped" : null;
 
   return (
     <div style={styles.card}>
@@ -413,6 +425,12 @@ function ResultsPanel({ result }) {
           <p style={styles.description}>Review semantic conflicts, label quality, and shortcut correlation signals.</p>
         </div>
       </div>
+
+      <DuplicateAnalysisSummary
+        analysis={result.duplicate_analysis}
+        status={checkStatus.text_duplicate_analysis}
+      />
+      <CheckConfidencePanel confidence={result.check_confidence} />
 
       <div style={styles.textLayout}>
         <div style={styles.textSummaryGrid}>
@@ -427,13 +445,34 @@ function ResultsPanel({ result }) {
           <div style={{ ...styles.metricCard, borderTop: "3px solid var(--color-yellow)" }}>
             <p style={styles.metricLabel}>Suspected Label Noise Issues</p>
             <p style={{ ...styles.metricValue, color: "var(--color-yellow)" }}>{result.noise_issue_count ?? 0}</p>
+            <p style={styles.mutedText}>
+              {Number(result.label_noise_checked_rows ?? 0).toLocaleString()} rows checked
+            </p>
           </div>
+          {checkStatus.domain_relevance && checkStatus.domain_relevance !== "skipped" && (
+            <div style={{ ...styles.metricCard, borderTop: "1px solid var(--border-subtle)" }}>
+              <p style={styles.metricLabel}>Domain Suitability</p>
+              {result.domain_suitability_score == null ? (
+                <p style={styles.mutedText}>
+                  {statusDescription(checkStatus.domain_relevance) ?? "Score unavailable."}
+                </p>
+              ) : (
+                <p style={styles.metricValue}>
+                  {Number(result.domain_suitability_score).toFixed(2)} / 100
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <div style={styles.textSection}>
-          <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>Annotation Inconsistencies</h3>
+          <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>
+            Annotation Inconsistencies ({Number(result.check_row_counts?.semantic_inconsistencies ?? 0).toLocaleString()} rows checked)
+          </h3>
           {semanticInconsistencies.length === 0 ? (
-            <div style={styles.emptyState}>No text annotation conflicts discovered.</div>
+            <div style={styles.emptyState}>
+              {statusDescription(checkStatus.semantic_inconsistencies) ?? "No text annotation conflicts discovered."}
+            </div>
           ) : (
             <div style={styles.conflictStack}>
               {semanticInconsistencies.map((item, index) => (
@@ -467,9 +506,13 @@ function ResultsPanel({ result }) {
         </div>
 
         <div style={styles.textSection}>
-          <h3 style={{ ...styles.textSectionTitle, color: "var(--color-yellow)" }}>Cleanlab Algorithmic Label Noise</h3>
+          <h3 style={{ ...styles.textSectionTitle, color: "var(--color-yellow)" }}>
+            Cleanlab Algorithmic Label Noise ({Number(result.check_row_counts?.label_noise_issues ?? result.label_noise_checked_rows ?? 0).toLocaleString()} rows checked)
+          </h3>
           {labelNoiseIssues.length === 0 ? (
-            <div style={styles.emptyState}>No label noise issues detected.</div>
+            <div style={styles.emptyState}>
+              {statusDescription(checkStatus.label_noise_issues) ?? "No label noise issues detected."}
+            </div>
           ) : (
             <div style={styles.textTableWrap}>
               <table style={styles.darkTable}>
@@ -497,9 +540,13 @@ function ResultsPanel({ result }) {
         </div>
 
         <div style={styles.textSection}>
-          <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>Spurious Shortcut Correlations</h3>
+          <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>
+            Spurious Shortcut Correlations ({Number(result.check_row_counts?.spurious_correlations ?? 0).toLocaleString()} rows checked)
+          </h3>
           {Object.keys(spuriousCorrelations).length === 0 ? (
-            <div style={styles.emptyState}>No shortcut correlation signals available.</div>
+            <div style={styles.emptyState}>
+              {statusDescription(checkStatus.spurious_correlations) ?? "No shortcut correlation signals available."}
+            </div>
           ) : (
             <div style={styles.correlationGrid}>
               {Object.entries(spuriousCorrelations).map(([className, tokens]) => (

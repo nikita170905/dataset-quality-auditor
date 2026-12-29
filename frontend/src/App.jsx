@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from "react";
+﻿import { useState } from "react";
 import { uploadFile, runAudit, runTextAudit, runFullAuditStreaming } from "./services/api";
 import UploadBox from "./components/UploadBox";
 import AuditForm from "./components/AuditForm";
@@ -11,7 +11,10 @@ function Workspace() {
   const [fileId, setFileId] = useState("");
   const [auditResult, setAuditResult] = useState(null);
   const [uploadLoading, setUploadLoading] = useState(false);
+  const [testUploadLoading, setTestUploadLoading] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const [progressMessage, setProgressMessage] = useState("");
   const [error, setError] = useState("");
   const [auditMode, setAuditMode] = useState("tabular");
   // Column guesses returned by the backend schema auto-detection on upload;
@@ -22,12 +25,26 @@ function Workspace() {
   // Optional free-text description of what the user is building; powers the
   // domain-aware relevance check on the backend.
   const [projectIntent, setProjectIntent] = useState("");
+  const [schemaRulesJson, setSchemaRulesJson] = useState("");
+  const [testFileId, setTestFileId] = useState("");
+  const [testFileName, setTestFileName] = useState("");
+  const [testColumns, setTestColumns] = useState([]);
+  const [testTextColumn, setTestTextColumn] = useState("");
+  const [splitColumn, setSplitColumn] = useState("");
+  const [trainSplitValue, setTrainSplitValue] = useState("train");
+  const [testSplitValue, setTestSplitValue] = useState("test");
 
   const handleUpload = async (file) => {
     setError("");
     setUploadLoading(true);
     setAuditResult(null);
     setFileId("");
+    setSchemaRulesJson("");
+    setTestFileId("");
+    setTestFileName("");
+    setTestColumns([]);
+    setTestTextColumn("");
+    setSplitColumn("");
     try {
       const result = await uploadFile(file);
       if (!result || !result.fileId) {
@@ -45,7 +62,37 @@ function Workspace() {
     }
   };
 
-  const handleAudit = async (intentDescription = "") => {
+  const handleTestUpload = async (file) => {
+    setError("");
+    setTestUploadLoading(true);
+    try {
+      const result = await uploadFile(file);
+      if (!result || !result.fileId) {
+        throw new Error("Test upload failed. Backend did not return a file_id.");
+      }
+      setTestFileId(result.fileId);
+      setTestFileName(file.name);
+      setTestColumns(result.columns ?? []);
+      setTestTextColumn(
+        result.inferredTextColumn ||
+          ((result.columns ?? []).includes(inferredTextColumn) ? inferredTextColumn : "")
+      );
+      setSplitColumn("");
+    } catch (err) {
+      setError(err?.message || String(err) || "Test upload failed.");
+    } finally {
+      setTestUploadLoading(false);
+    }
+  };
+
+  const clearTestFile = () => {
+    setTestFileId("");
+    setTestFileName("");
+    setTestColumns([]);
+    setTestTextColumn("");
+  };
+
+  const handleAudit = async (intentDescription = "", leakage = {}) => {
     setError("");
 
     const labelColumn = inferredLabelColumn?.trim();
@@ -60,7 +107,30 @@ function Workspace() {
       return;
     }
 
+    let schemaRules = {};
+    if (auditMode !== "text" && schemaRulesJson.trim()) {
+      try {
+        schemaRules = JSON.parse(schemaRulesJson);
+      } catch {
+        setError("Confirmed schema rules must be valid JSON.");
+        return;
+      }
+      if (!schemaRules || typeof schemaRules !== "object" || Array.isArray(schemaRules)) {
+        setError("Confirmed schema rules must be a JSON object keyed by column name.");
+        return;
+      }
+    }
+
     setAuditLoading(true);
+    setProgress(null);
+    setProgressMessage("");
+    const leakageOptions = {
+      test_file_id: leakage.testFileId || null,
+      test_text_column: leakage.testFileId ? leakage.testTextColumn || null : null,
+      split_column: leakage.testFileId ? null : leakage.splitColumn || null,
+      train_split_value: leakage.trainSplitValue || "train",
+      test_split_value: leakage.testSplitValue || "test",
+    };
 
     try {
       let result;
@@ -69,13 +139,23 @@ function Workspace() {
           fileId,
           labelColumn,
           textColumn,
-          () => {},
-          intentDescription
+          (nextProgress, message) => {
+            setProgress(nextProgress);
+            setProgressMessage(message);
+          },
+          intentDescription,
+          { ...leakageOptions, schema_rules: schemaRules }
         );
       } else if (auditMode === "text") {
-        result = await runTextAudit(fileId, textColumn, labelColumn, intentDescription);
+        result = await runTextAudit(
+          fileId,
+          textColumn,
+          labelColumn,
+          intentDescription,
+          leakageOptions
+        );
       } else {
-        result = await runAudit(fileId, labelColumn);
+        result = await runAudit(fileId, labelColumn, schemaRules);
       }
       setAuditResult(result);
     } catch (err) {
@@ -285,16 +365,36 @@ function Workspace() {
               setAuditMode={setAuditMode}
               projectIntent={projectIntent}
               setProjectIntent={setProjectIntent}
+              schemaRulesJson={schemaRulesJson}
+              setSchemaRulesJson={setSchemaRulesJson}
               columns={columns}
               labelColumn={inferredLabelColumn}
               setLabelColumn={setInferredLabelColumn}
               textColumn={inferredTextColumn}
               setTextColumn={setInferredTextColumn}
+              testFileId={testFileId}
+              testFileName={testFileName}
+              testColumns={testColumns}
+              testTextColumn={testTextColumn}
+              setTestTextColumn={setTestTextColumn}
+              handleTestUpload={handleTestUpload}
+              clearTestFile={clearTestFile}
+              testUploadLoading={testUploadLoading}
+              splitColumn={splitColumn}
+              setSplitColumn={setSplitColumn}
+              trainSplitValue={trainSplitValue}
+              setTrainSplitValue={setTrainSplitValue}
+              testSplitValue={testSplitValue}
+              setTestSplitValue={setTestSplitValue}
             />
           )}
 
           {auditLoading && (
-            <DynamicLoader isLoading={auditLoading} />
+            <DynamicLoader
+              isLoading={auditLoading}
+              progress={progress}
+              progressMessage={progressMessage}
+            />
           )}
         </div>
 

@@ -45,10 +45,11 @@ export async function uploadFile(file) {
 /**
  * Triggers synchronous localized baseline matrix sweeps for dataset columns.
  */
-export async function runAudit(file_id, label_column) {
+export async function runAudit(file_id, label_column, schema_rules = {}) {
   const response = await axios.post(`${API_BASE_URL}/audit`, {
     file_id,
     label_column,
+    schema_rules,
   });
 
   return handleResponse(response);
@@ -57,12 +58,19 @@ export async function runAudit(file_id, label_column) {
 /**
  * Triggers synchronous semantic language sweeps for dataset columns.
  */
-export async function runTextAudit(file_id, text_column, label_column, project_intent) {
+export async function runTextAudit(
+  file_id,
+  text_column,
+  label_column,
+  project_intent,
+  leakageOptions = {}
+) {
   const response = await axios.post(`${API_BASE_URL}/audit/text`, {
     file_id,
     text_column,
     label_column,
     project_intent: project_intent || null,
+    ...leakageOptions,
   });
 
   return handleResponse(response);
@@ -71,12 +79,19 @@ export async function runTextAudit(file_id, text_column, label_column, project_i
 /**
  * Triggers complete synchronous multi-tier sweeps across all available vectors.
  */
-export async function runFullAudit(file_id, label_column, text_column, project_intent) {
+export async function runFullAudit(
+  file_id,
+  label_column,
+  text_column,
+  project_intent,
+  leakageOptions = {}
+) {
   const response = await axios.post(`${API_BASE_URL}/audit/full`, {
     file_id,
     label_column,
     text_column: text_column || null,
     project_intent: project_intent || null,
+    ...leakageOptions,
   });
 
   return handleResponse(response);
@@ -106,7 +121,14 @@ export async function searchDataset(file_id, query, top_k = 5) {
  * @param {string|null} project_intent - Optional free-text project goal for domain relevance.
  * @returns {Promise<object|null>} The completed final HealthScoreReport payload payload.
  */
-export async function runFullAuditStreaming(file_id, label_column, text_column, onProgress, project_intent) {
+export async function runFullAuditStreaming(
+  file_id,
+  label_column,
+  text_column,
+  onProgress,
+  project_intent,
+  leakageOptions = {}
+) {
   const response = await fetch(`${API_BASE_URL}/audit/full/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -114,7 +136,8 @@ export async function runFullAuditStreaming(file_id, label_column, text_column, 
       file_id,
       label_column,
       text_column: text_column || null,
-      project_intent: project_intent || null
+      project_intent: project_intent || null,
+      ...leakageOptions,
     }),
   });
 

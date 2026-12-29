@@ -88,19 +88,41 @@ function AuditForm({
   setAuditMode,
   projectIntent,
   setProjectIntent,
+  schemaRulesJson = "",
+  setSchemaRulesJson,
   columns = [],
   labelColumn = "",
   setLabelColumn,
   textColumn = "",
   setTextColumn,
+  testFileId = "",
+  testFileName = "",
+  testColumns = [],
+  testTextColumn = "",
+  setTestTextColumn,
+  handleTestUpload,
+  clearTestFile,
+  testUploadLoading = false,
+  splitColumn = "",
+  setSplitColumn,
+  trainSplitValue = "train",
+  setTrainSplitValue,
+  testSplitValue = "test",
+  setTestSplitValue,
 }) {
   const isTextMode = auditMode === "text";
-  const isDisabled = auditLoading;
+  const isDisabled = auditLoading || testUploadLoading;
 
   const onSubmit = (event) => {
     event.preventDefault();
     if (isDisabled) return;
-    handleAudit(projectIntent.trim());
+    handleAudit(projectIntent.trim(), {
+      testFileId,
+      testTextColumn,
+      splitColumn,
+      trainSplitValue,
+      testSplitValue,
+    });
   };
 
   const getButtonLabel = () => {
@@ -162,6 +184,24 @@ function AuditForm({
               </label>
             </>
           )}
+
+          {auditMode !== "text" && setSchemaRulesJson && (
+            <label style={{ ...styles.field, gridColumn: "1 / -1" }}>
+              <span style={styles.fieldLabel}>Confirmed schema rules (optional JSON)</span>
+              <textarea
+                value={schemaRulesJson}
+                onChange={(event) => setSchemaRulesJson(event.target.value)}
+                placeholder={'{"age":{"data_type":"integer","minimum":0,"maximum":120}}'}
+                style={{ ...styles.input, minHeight: 100, resize: "vertical" }}
+                aria-label="Confirmed schema rules JSON"
+                spellCheck="false"
+              />
+              <span style={styles.hint}>
+                Only rules you enter here are treated as confirmed validation constraints.
+                Inferred patterns remain suggestions.
+              </span>
+            </label>
+          )}
           
           {/* Project intent — always optional. Fed to the backend domain
               relevance check, which compares the stated goal against the
@@ -183,6 +223,95 @@ function AuditForm({
               autoComplete="off"
             />
           </label>
+
+          {auditMode !== "tabular" && (
+            <div style={{ ...styles.field, gridColumn: "1 / -1" }}>
+              <span style={styles.fieldLabel}>Optional train/test leakage check</span>
+              <p style={{ ...styles.hint, margin: 0 }}>
+                Choose a separate test CSV or identify train/test rows with a split column.
+                Checks only report matches; they never remove rows.
+              </p>
+              <label style={styles.field}>
+                <span style={styles.fieldLabel}>Test CSV (optional)</span>
+                <input
+                  type="file"
+                  accept=".csv"
+                  style={styles.input}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) handleTestUpload(file);
+                    event.target.value = "";
+                  }}
+                  disabled={testUploadLoading || auditLoading}
+                />
+              </label>
+              {testFileId ? (
+                <div style={styles.formGrid}>
+                  <label style={styles.field}>
+                    <span style={styles.fieldLabel}>
+                      {testFileName || "Test dataset"} uploaded
+                    </span>
+                    <select
+                      value={testTextColumn}
+                      onChange={(event) => setTestTextColumn(event.target.value)}
+                      style={styles.input}
+                      aria-label="Test text column"
+                    >
+                      <option value="">Use the training text column name</option>
+                      {testColumns.map((column) => (
+                        <option key={column} value={column}>{column}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    style={styles.button}
+                    onClick={clearTestFile}
+                    disabled={auditLoading}
+                  >
+                    Clear test file
+                  </button>
+                </div>
+              ) : (
+                <div style={styles.formGrid}>
+                  <label style={styles.field}>
+                    <span style={styles.fieldLabel}>Split column (optional)</span>
+                    <select
+                      value={splitColumn}
+                      onChange={(event) => setSplitColumn(event.target.value)}
+                      style={styles.input}
+                      aria-label="Train/test split column"
+                    >
+                      <option value="">No split column</option>
+                      {columns.map((column) => (
+                        <option key={column} value={column}>{column}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {splitColumn && (
+                    <>
+                      <label style={styles.field}>
+                        <span style={styles.fieldLabel}>Train split value</span>
+                        <input
+                          value={trainSplitValue}
+                          onChange={(event) => setTrainSplitValue(event.target.value)}
+                          style={styles.input}
+                        />
+                      </label>
+                      <label style={styles.field}>
+                        <span style={styles.fieldLabel}>Test split value</span>
+                        <input
+                          value={testSplitValue}
+                          onChange={(event) => setTestSplitValue(event.target.value)}
+                          style={styles.input}
+                        />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Submit button */}
           <button

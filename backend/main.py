@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -5,6 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from routers import chat, full_audit, tabular, text
 from services.text_service import get_embedding_model
+from storage import (
+    expire_old_uploads,
+    get_max_upload_size_bytes,
+    get_upload_ttl_seconds,
+)
 
 # Setup core logging parameters
 logging.basicConfig(level=logging.INFO)
@@ -17,12 +23,29 @@ async def lifespan(app: FastAPI):
     before routing network connections.
     """
     logger.info("Pre-warming embedding model...")
+    get_max_upload_size_bytes()
+    get_upload_ttl_seconds()
+    cleanup_task = asyncio.create_task(_expire_uploads_periodically())
     try:
-        get_embedding_model()
+        await asyncio.to_thread(expire_old_uploads)
+        await asyncio.to_thread(get_embedding_model)
         logger.info("Embedding model ready and cached in RAM successfully.")
     except Exception as e:
         logger.error(f"Failed to pre-warm embedding model on startup: {e}", exc_info=True)
-    yield
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
+
+
+async def _expire_uploads_periodically() -> None:
+    while True:
+        await asyncio.sleep(60)
+        await asyncio.to_thread(expire_old_uploads)
 
 app = FastAPI(
     title="Multimodal Dataset Auditor", 

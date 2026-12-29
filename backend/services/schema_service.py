@@ -39,9 +39,9 @@ def infer_schema(df: pd.DataFrame) -> Dict[str, Optional[str]]:
         average value length, provided that average exceeds
         TEXT_MIN_AVG_LENGTH (short strings like labels or IDs never win).
       - Label column: any column with fewer than LABEL_MAX_UNIQUE_VALUES
-        distinct values (and at least LABEL_MIN_UNIQUE_VALUES). When several
-        columns qualify, string columns are prioritized over integer ones,
-        and earlier columns win any remaining tie.
+        distinct values (and at least LABEL_MIN_UNIQUE_VALUES). Name hints
+        rank ahead of dtype; string columns rank ahead of non-strings within
+        each hint group, and earlier columns win any remaining tie.
 
     Args:
         df: Profiling DataFrame (typically the first ~1000 uploaded rows).
@@ -71,11 +71,10 @@ def infer_schema(df: pd.DataFrame) -> Dict[str, Optional[str]]:
 
     # --- Label column: low-cardinality columns, best tier wins --------------
     # Tier 0: string dtype AND a label-ish column name (label/target/class/...)
-    # Tier 1: string dtype (spec: prioritize strings over integers)
-    # Tier 2: non-string dtype AND a label-ish name (e.g. integer "target")
-    # Tier 3: non-string dtype
-    # The spec's string-over-integer priority always holds (tier 0/1 beat
-    # tier 2/3); name hints only break ties within the same dtype group.
+    # Tier 1: non-string dtype AND a label-ish name (e.g. integer "target")
+    # Tier 2: string dtype without a label-ish name
+    # Tier 3: non-string dtype without a label-ish name
+    # Name hints outrank dtype; within each hint group, strings rank first.
     # Earlier columns win any remaining tie within the same tier.
     label_candidates: list[tuple[int, int, str]] = []
     lowered_names = {str(col): str(col).lower() for col in df.columns}

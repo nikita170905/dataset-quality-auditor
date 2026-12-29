@@ -1,5 +1,8 @@
 import { PieChart, Pie, Cell } from "recharts";
 import DatasetChat from "./DatasetChat";
+import DuplicateAnalysisSummary from "./DuplicateAnalysisSummary";
+import CheckConfidencePanel from "./CheckConfidencePanel";
+import SchemaAndOutlierSummary from "./SchemaAndOutlierSummary";
 
 const statusColors = {
   excellent: "var(--color-green, #22c55e)",
@@ -178,6 +181,8 @@ function HealthDashboard({ result, projectIntent }) {
       : Number(result.domain_suitability_score);
   const hasProjectIntent = Boolean(projectIntent?.trim());
   const domainWarning = result.domain_warning || null;
+  const checkStatus = result.check_status ?? result.text_summary?.check_status ?? {};
+  const domainCheckStatus = checkStatus.domain_relevance ?? (domainScore == null ? "skipped" : "completed");
   const domainStatusLabel =
     domainScore === null
       ? ""
@@ -195,18 +200,28 @@ function HealthDashboard({ result, projectIntent }) {
   const lowConfidence = textIsSynthetic ? " (low confidence)" : "";
 
   const metrics = [
-    { label: "Missing Values", score: result.score_breakdown?.missing_values ?? 0 },
-    { label: "Class Balance", score: result.score_breakdown?.class_balance ?? 0 },
-    { label: "Duplicates", score: result.score_breakdown?.duplicates ?? 0 },
-    { label: `Label Noise${lowConfidence}`, score: result.score_breakdown?.label_noise ?? 0 },
+    { label: "Missing Values", score: result.score_breakdown?.missing_values, statusKey: "missing_values" },
+    { label: "Class Balance", score: result.score_breakdown?.class_balance, statusKey: "class_balance" },
+    { label: "Duplicates", score: result.score_breakdown?.duplicates, statusKey: "duplicates" },
+    {
+      label: `Label Noise${lowConfidence}`,
+      score: result.score_breakdown?.label_noise,
+      statusKey: "label_noise",
+      rowCountKey: "label_noise_score",
+    },
     {
       label: `Semantic Consistency${lowConfidence}`,
-      score: result.score_breakdown?.semantic_consistency ?? 0,
+      score: result.score_breakdown?.semantic_consistency,
+      statusKey: "semantic_consistency",
+      rowCountKey: "semantic_consistency_score",
     },
   ];
 
   const issues = Array.isArray(result.issues) ? result.issues : [];
   const strategies = Array.isArray(result.augmentation_strategies) ? result.augmentation_strategies : [];
+  const hasUnavailableChecks = Object.values(checkStatus).some(
+    (status) => status === "failed" || status === "skipped"
+  );
 
   const handleDownload = () => {
     const blob = new Blob([JSON.stringify(result, null, 2)], { type: "application/json" });
@@ -221,83 +236,115 @@ function HealthDashboard({ result, projectIntent }) {
   return (
     <div style={cardStyles.wrapper}>
       <div style={{ display: "grid", gap: "1.5rem" }}>
-        <div
-          style={{
-            position: "relative",
-            width: "240px",
-            height: "240px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            margin: "0 auto",
-          }}
-        >
-          <PieChart width={240} height={240}>
-            <Pie
-              data={[
-                { name: "score", value: overallScore },
-                { name: "remaining", value: 100 - overallScore },
-              ]}
-              dataKey="value"
-              startAngle={90}
-              endAngle={-270}
-              innerRadius={75}
-              outerRadius={90}
-              paddingAngle={0}
-            >
-              <Cell key="score" fill={ringColor} />
-              <Cell key="remaining" fill="rgba(148, 163, 184, 0.18)" />
-            </Pie>
-          </PieChart>
-
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
           <div
             style={{
-              position: "absolute",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              textAlign: "center",
+              position: "relative",
+              width: "240px",
+              height: "240px",
               display: "flex",
-              flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              width: "100%",
-              pointerEvents: "none",
+              margin: "0 auto",
             }}
           >
-            <span style={{ fontSize: "44px", fontWeight: "bold", color: "var(--text-primary)", lineHeight: "1" }}>
-              {result.grade}
-            </span>
-            <span style={{ fontSize: "16px", fontWeight: "600", color: "var(--text-secondary)", marginTop: "4px" }}>
-              {result.overall_score.toFixed(2)} / 100
-            </span>
-            <span style={{ fontSize: "11px", fontWeight: "500", color: "var(--text-secondary)", opacity: 0.8, marginTop: "2px" }}>
-              Dataset Health Score
-            </span>
+            <PieChart width={240} height={240}>
+              <Pie
+                data={[
+                  { name: "score", value: overallScore },
+                  { name: "remaining", value: 100 - overallScore },
+                ]}
+                dataKey="value"
+                startAngle={90}
+                endAngle={-270}
+                innerRadius={75}
+                outerRadius={90}
+                paddingAngle={0}
+              >
+                <Cell key="score" fill={ringColor} />
+                <Cell key="remaining" fill="rgba(148, 163, 184, 0.18)" />
+              </Pie>
+            </PieChart>
+
+            <div
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                textAlign: "center",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                width: "132px",
+                maxWidth: "132px",
+                pointerEvents: "none",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: String(result.grade ?? "").length > 2 ? "20px" : "44px",
+                  fontWeight: "bold",
+                  color: "var(--text-primary)",
+                  lineHeight: String(result.grade ?? "").length > 2 ? "1.1" : "1",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {result.grade}
+              </span>
+              <span style={{ fontSize: "15px", fontWeight: "600", color: "var(--text-secondary)", marginTop: "4px" }}>
+                {result.overall_score.toFixed(2)} / 100
+              </span>
+              <span style={{ fontSize: "11px", fontWeight: "500", color: "var(--text-secondary)", opacity: 0.8, marginTop: "2px", lineHeight: "1.2" }}>
+                Dataset Health Score
+              </span>
+            </div>
           </div>
+          {result.grade === "Incomplete" && (
+            <span
+              style={{
+                fontSize: "12px",
+                color: "var(--color-yellow, #f59e0b)",
+                textAlign: "center",
+              }}
+            >
+              Grade incomplete — one or more checks did not complete.
+            </span>
+          )}
         </div>
 
         <div style={cardStyles.grid}>
           {metrics.map((metric) => {
-            const statusLabel =
-              metric.score > 80 ? "Healthy" : metric.score > 60 ? "Needs Attention" : "Critical";
-            const statusColor =
-              metric.score > 80 ? "#22c55e" : metric.score > 60 ? "#f59e0b" : "#ef4444";
+            const status = checkStatus[metric.statusKey] ?? (metric.score == null ? "skipped" : "completed");
+            const available = status === "completed" && metric.score != null;
+            const statusLabel = !available
+              ? status === "failed" ? "Check failed" : "Skipped"
+              : metric.score > 80 ? "Healthy" : metric.score > 60 ? "Needs Attention" : "Critical";
+            const statusColor = !available
+              ? "var(--text-secondary)"
+              : metric.score > 80 ? "#22c55e" : metric.score > 60 ? "#f59e0b" : "#ef4444";
 
             return (
               <div key={metric.label} style={cardStyles.metricCard}>
                 <p style={cardStyles.label} title={metric.label}>
                   {metric.label}
                 </p>
-                <p style={cardStyles.value}>{Number(metric.score).toFixed(2)}</p>
+                <p style={cardStyles.value}>{available ? Number(metric.score).toFixed(2) : "—"}</p>
                 <span style={{ ...cardStyles.statusText, color: statusColor }}>{statusLabel}</span>
+                {metric.rowCountKey && result.text_summary?.check_row_counts && (
+                  <span style={{ ...cardStyles.statusText, color: "var(--text-secondary)" }}>
+                    {Number(result.text_summary.check_row_counts[metric.rowCountKey] ?? 0).toLocaleString()} rows checked
+                  </span>
+                )}
                 <div style={cardStyles.progressOuter}>
-                  <div style={cardStyles.progressInner(Number(metric.score))} />
+                  {available && <div style={cardStyles.progressInner(Number(metric.score))} />}
                 </div>
               </div>
             );
           })}
         </div>
+        <CheckConfidencePanel confidence={result.check_confidence} />
         {/* Keep the domain card visible when intent was supplied but no text
             column was selected, so the missing prerequisite is explicit. */}
         {hasProjectIntent && (
@@ -305,7 +352,11 @@ function HealthDashboard({ result, projectIntent }) {
             <p style={cardStyles.label}>Domain Suitability</p>
             {domainScore === null ? (
               <p style={{ ...cardStyles.statusText, color: "var(--text-secondary)", marginTop: 0 }}>
-                Text column required to calculate domain suitability.
+                {domainCheckStatus === "failed"
+                  ? "Check failed."
+                  : domainCheckStatus === "skipped"
+                  ? "Check skipped."
+                  : "Score unavailable."}
               </p>
             ) : (
               <>
@@ -339,6 +390,14 @@ function HealthDashboard({ result, projectIntent }) {
           </span>
         </div>
       )}
+      {!textIsSynthetic &&
+        checkStatus.label_noise === "completed" &&
+        result.check_confidence?.label_noise?.class_count >= 10 && (
+        <div style={cardStyles.domainAlert} role="note">
+          Label-noise confidence is low for {result.check_confidence.label_noise.class_count} classes (many-class cutoff: 10).
+          The detector has a higher clean-data flag rate on high-class-count text datasets.
+        </div>
+      )}
 
       {domainWarning && (
         <div style={cardStyles.domainAlert} role="alert">
@@ -359,7 +418,9 @@ function HealthDashboard({ result, projectIntent }) {
             </div>
             {issues.length === 0 ? (
               <div style={{ color: "var(--text-secondary)", fontSize: "0.95rem" }}>
-                Dataset looks healthy! No issues found ✓
+                {hasUnavailableChecks
+                  ? "Some checks failed or were skipped; review the dimension statuses above."
+                  : "Dataset looks healthy! No issues found ✓"}
               </div>
             ) : (
               issues.map((issue, index) => (
@@ -461,6 +522,16 @@ function HealthDashboard({ result, projectIntent }) {
         </div>
       </div>
 
+      <SchemaAndOutlierSummary
+        schemaValidation={result.tabular_summary?.schema_validation}
+        outliers={result.tabular_summary?.outliers}
+      />
+      {result.text_summary && (
+        <DuplicateAnalysisSummary
+          analysis={result.text_summary.duplicate_analysis}
+          status={checkStatus.text_duplicate_analysis}
+        />
+      )}
       {result.text_summary?.text_column && <DatasetChat fileId={result.file_id} />}
     </div>
   );

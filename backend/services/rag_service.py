@@ -8,7 +8,12 @@ import pandas as pd
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
-from services.text_service import get_embedding_model, get_reranker
+from services.text_service import AuditEmbeddingCache, get_embedding_model, get_reranker
+from storage import (
+    get_file_bytes,
+    lease_file_ids,
+    register_index_expirer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +29,21 @@ def ingest_dataset(
     file_id: str,
     text_column: str | None,
     label_column: str | None = None,
+    embedding_cache: AuditEmbeddingCache | None = None,
+) -> None:
+    with lease_file_ids([file_id]):
+        if get_file_bytes(file_id) is None:
+            logger.info("Skipping search indexing for expired upload %s.", file_id)
+            return
+        _ingest_dataset(df, file_id, text_column, label_column, embedding_cache)
+
+
+def _ingest_dataset(
+    df: pd.DataFrame,
+    file_id: str,
+    text_column: str | None,
+    label_column: str | None,
+    embedding_cache: AuditEmbeddingCache | None,
 ) -> None:
     """Embed a dataset text column into an in-memory Qdrant collection."""
     if not text_column or text_column not in df.columns:
@@ -61,7 +81,10 @@ def ingest_dataset(
         return text if value is None or pd.isna(value) else f"{label_column}: {value} | {text}"
 
     embed_texts = [_labeled(i, t) for i, t in zip(text_rows.index, text_rows.tolist())]
-    embeddings = get_embedding_model().encode(embed_texts, convert_to_numpy=True)
+    if embedding_cache is None:
+        embeddings = get_embedding_model().encode(embed_texts, convert_to_numpy=True)
+    else:
+        embeddings = embedding_cache.encode(embed_texts)
     collection_name = _collection_name(file_id)
 
     if qdrant_client.collection_exists(collection_name):
@@ -84,6 +107,13 @@ def ingest_dataset(
     ]
     qdrant_client.upsert(collection_name=collection_name, points=points)
     logger.info("Indexed %d rows for dataset %s.", len(points), file_id)
+
+
+def delete_dataset_index(file_id: str) -> None:
+    """Delete the in-memory search collection associated with an expired upload."""
+    collection_name = _collection_name(file_id)
+    if qdrant_client.collection_exists(collection_name):
+        qdrant_client.delete_collection(collection_name)
 
 
 def search_dataset(file_id: str, query: str, top_k: int = 5) -> list[dict[str, Any]]:
@@ -135,3 +165,6 @@ def search_dataset(file_id: str, query: str, top_k: int = 5) -> list[dict[str, A
         candidates = reranked
 
     return [{k: v for k, v in c.items() if k != "rerank_text"} for c in candidates[:top_k]]
+
+
+register_index_expirer(delete_dataset_index)

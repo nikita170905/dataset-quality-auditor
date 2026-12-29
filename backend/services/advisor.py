@@ -94,10 +94,12 @@ def generate_issues(tabular_result: dict, text_result: dict | None, score_breakd
         )
 
     if _has_real_text(text_result):
+        check_status = text_result.get("check_status", {})
         noise_count = len(text_result.get("label_noise_issues", []))
-        t_rows = int(text_result.get("row_count", 1))
+        t_rows = int(text_result.get("label_noise_checked_rows", text_result.get("row_count", 1)))
         noise_fraction = noise_count / t_rows if t_rows > 0 else 0.0
-        if noise_fraction > 0.133:  # label-noise score < 60 (dashboard 'Critical')
+        noise_check_succeeded = check_status.get("label_noise_issues", "completed") not in {"failed", "skipped"}
+        if noise_check_succeeded and noise_fraction > 0.133:  # label-noise score < 60 (dashboard 'Critical')
             issues.append(
                 {
                     "category": "Label Noise",
@@ -106,7 +108,7 @@ def generate_issues(tabular_result: dict, text_result: dict | None, score_breakd
                     "fix_suggestion": "Re-annotate flagged samples — review suggested_label column",
                 }
             )
-        elif noise_fraction > 0.067:  # label-noise score < 80 (dashboard 'Needs Attention')
+        elif noise_check_succeeded and noise_fraction > 0.067:  # label-noise score < 80 (dashboard 'Needs Attention')
             issues.append(
                 {
                     "category": "Label Noise",
@@ -140,8 +142,11 @@ def generate_issues(tabular_result: dict, text_result: dict | None, score_breakd
         # Low measured consistency without enough conflicting pairs to trigger the
         # pair-count issue above: surface it so the report never says "healthy"
         # while the score card is red.
-        semantic_score = score_breakdown.get("semantic_consistency", 100.0)
-        if semantic_score < 70.0 and not any(i["category"] == "Semantic Inconsistencies" for i in issues):
+        semantic_score = score_breakdown.get("semantic_consistency")
+        semantic_score_succeeded = text_result.get("check_status", {}).get(
+            "semantic_consistency_score", "completed"
+        ) not in {"failed", "skipped"}
+        if semantic_score_succeeded and semantic_score is not None and semantic_score < 70.0 and not any(i["category"] == "Semantic Inconsistencies" for i in issues):
             issues.append(
                 {
                     "category": "Semantic Inconsistencies",
@@ -151,8 +156,11 @@ def generate_issues(tabular_result: dict, text_result: dict | None, score_breakd
                 }
             )
 
-        label_score = score_breakdown.get("label_noise", 100.0)
-        if label_score < 50.0 and not any(i["category"] == "Label Noise" for i in issues):
+        label_score = score_breakdown.get("label_noise")
+        label_score_succeeded = text_result.get("check_status", {}).get(
+            "label_noise_score", "completed"
+        ) not in {"failed", "skipped"}
+        if label_score_succeeded and label_score is not None and label_score < 50.0 and not any(i["category"] == "Label Noise" for i in issues):
             issues.append(
                 {
                     "category": "Label Noise",

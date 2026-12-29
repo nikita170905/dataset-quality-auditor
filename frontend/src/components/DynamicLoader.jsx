@@ -7,7 +7,7 @@ const statusMessages = [
   "Calculating dataset health score...",
 ];
 
-function DynamicLoader({ isLoading }) {
+function DynamicLoader({ isLoading, progress, progressMessage }) {
   const [messageIndex, setMessageIndex] = useState(0);
 
   useEffect(() => {
@@ -80,8 +80,19 @@ function DynamicLoader({ isLoading }) {
         </circle>
       </svg>
       <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.95rem" }}>
-        {statusMessages[messageIndex]}
+        {progressMessage || statusMessages[messageIndex]}
       </p>
+      <progress
+        aria-label="Audit progress"
+        value={Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : undefined}
+        max="100"
+        style={{ width: "100%", maxWidth: 360, height: 10 }}
+      />
+      {Number.isFinite(progress) && (
+        <span style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
+          {progress}%
+        </span>
+      )}
     </div>
   );
 }

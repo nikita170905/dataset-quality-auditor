@@ -1,3 +1,4 @@
+import asyncio
 import io
 
 import pandas as pd
@@ -6,7 +7,13 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from schemas.tabular_schemas import AuditRequest, AuditResponse, FileUploadResponse
 from services.schema_service import infer_schema
 from services.tabular_service import compute_tabular_audit
-from storage import get_file_bytes, store_file_bytes
+from storage import (
+    UploadSizeLimitExceeded,
+    audit_file_lease,
+    get_file_bytes,
+    get_max_upload_size_bytes,
+    store_file_bytes,
+)
 
 import logging
 
@@ -24,14 +31,25 @@ async def upload_csv(file: UploadFile = File(...)) -> FileUploadResponse:
             detail="Only .csv files are accepted.",
         )
 
-    content = await file.read()
+    maximum_bytes = get_max_upload_size_bytes()
+    content_buffer = bytearray()
+    while True:
+        remaining = maximum_bytes - len(content_buffer)
+        chunk = await file.read(min(64 * 1024, remaining + 1))
+        if not chunk:
+            break
+        content_buffer.extend(chunk)
+        if len(content_buffer) > maximum_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Upload exceeds the configured {maximum_bytes}-byte limit.",
+            )
+    content = bytes(content_buffer)
     if not content:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded file is empty.",
         )
-
-    file_id = store_file_bytes(content)
 
     # ML-driven schema auto-detection: profile the first 1000 rows to guess
     # the text and label columns so the frontend can pre-select them. This is
@@ -40,13 +58,24 @@ async def upload_csv(file: UploadFile = File(...)) -> FileUploadResponse:
     inferred_label_column = None
     columns: list[str] = []
     try:
-        df_head = pd.read_csv(io.BytesIO(content), nrows=1000)
-        columns = [str(c) for c in df_head.columns]
-        schema_guess = infer_schema(df_head)
+        def infer_upload_schema():
+            df_head = pd.read_csv(io.BytesIO(content), nrows=1000)
+            schema_guess = infer_schema(df_head)
+            return [str(column) for column in df_head.columns], schema_guess
+
+        columns, schema_guess = await asyncio.to_thread(infer_upload_schema)
         inferred_text_column = schema_guess["inferred_text_column"]
         inferred_label_column = schema_guess["inferred_label_column"]
     except Exception as exc:
         logger.warning("Schema auto-detection failed for upload: %s", exc)
+
+    try:
+        file_id = await asyncio.to_thread(store_file_bytes, content)
+    except UploadSizeLimitExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Upload exceeds the configured {exc.maximum_bytes}-byte limit.",
+        ) from exc
 
     return FileUploadResponse(
         file_id=file_id,
@@ -57,9 +86,10 @@ async def upload_csv(file: UploadFile = File(...)) -> FileUploadResponse:
 
 
 @router.post("/audit", response_model=AuditResponse)
+@audit_file_lease(lambda arguments: (arguments["request"].file_id,))
 async def audit_tabular(request: AuditRequest) -> AuditResponse:
     """Loads the stored CSV bytes by file_id, validates the label column, and returns audit metrics."""
-    file_bytes = get_file_bytes(request.file_id)
+    file_bytes = await asyncio.to_thread(get_file_bytes, request.file_id)
     if file_bytes is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -67,7 +97,7 @@ async def audit_tabular(request: AuditRequest) -> AuditResponse:
         )
 
     try:
-        df = pd.read_csv(io.BytesIO(file_bytes))
+        df = await asyncio.to_thread(pd.read_csv, io.BytesIO(file_bytes))
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -80,5 +110,11 @@ async def audit_tabular(request: AuditRequest) -> AuditResponse:
             detail=f"Label column '{request.label_column}' not found.",
         )
 
-    audit_result = compute_tabular_audit(request.file_id, df, request.label_column)
+    audit_result = await asyncio.to_thread(
+        compute_tabular_audit,
+        request.file_id,
+        df,
+        request.label_column,
+        request.schema_rules,
+    )
     return AuditResponse(**audit_result)
