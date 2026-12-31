@@ -55,11 +55,19 @@ class SchemaRuleSuggestion(BaseModel):
     allowed_values: list[Any] | None = None
 
 
+class SchemaValidationWarning(BaseModel):
+    column: str
+    rule: str
+    message: str
+
+
 class SchemaValidationResult(BaseModel):
     confirmed_rule_count: int = 0
     error_count: int = 0
     errors: list[SchemaValidationError] = Field(default_factory=list)
     errors_truncated: bool = False
+    warning_count: int = 0
+    warnings: list[SchemaValidationWarning] = Field(default_factory=list)
     suggestions: list[SchemaRuleSuggestion] = Field(default_factory=list)
 
 
@@ -92,6 +100,112 @@ class DuplicateRows(BaseModel):
     indices: List[int]
 
 
+class TopValueEntry(BaseModel):
+    value: Any = None
+    count: int
+    pct: float
+
+
+class NumericProfileStats(BaseModel):
+    min: float | None = None
+    max: float | None = None
+    mean: float | None = None
+    median: float | None = None
+    std: float | None = None
+    q25: float | None = None
+    q75: float | None = None
+    zero_count: int = 0
+    negative_count: int = 0
+    non_finite_count: int = 0
+
+
+class TextProfileStats(BaseModel):
+    blank_count: int = 0
+    min_length: int | None = None
+    median_length: float | None = None
+    max_length: int | None = None
+
+
+class DatetimeProfileStats(BaseModel):
+    min_date: str | None = None
+    max_date: str | None = None
+    parse_failure_count: int = 0
+
+
+class ColumnProfile(BaseModel):
+    column: str
+    inferred_type: str
+    non_null_count: int
+    missing_count: int
+    missing_pct: float
+    distinct_count: int
+    distinct_pct: float
+    top_values: list[TopValueEntry] = Field(default_factory=list)
+    numeric: NumericProfileStats | None = None
+    text: TextProfileStats | None = None
+    datetime: DatetimeProfileStats | None = None
+
+
+class DatasetProfile(BaseModel):
+    row_count: int
+    column_count: int
+    memory_estimate_bytes: int
+    columns: list[ColumnProfile] = Field(default_factory=list)
+
+
+class FixOperation(BaseModel):
+    operation: Literal[
+        "drop_duplicates",
+        "trim_whitespace",
+        "fill_missing",
+        "drop_missing_rows",
+        "drop_columns",
+    ]
+    columns: list[str] | None = None
+    empty_to_null: bool = True
+    strategy: Literal["median", "mode", "constant"] | None = None
+    value: Any = None
+    missing_threshold_pct: float | None = None
+
+
+class FixPreviewSummary(BaseModel):
+    row_count: int
+    column_count: int
+    duplicate_count: int
+    missing_values: Dict[str, float]
+    avg_missing_pct: float
+    class_distribution: Dict[str, int] | None = None
+    imbalance_ratio: float | None = None
+
+
+class FixOperationResult(BaseModel):
+    operation: str
+    description: str
+    rows_removed: int = 0
+    columns_removed: int = 0
+    cells_changed: int = 0
+    affected_rows_sample: list[int] = Field(default_factory=list)
+    affected_columns: list[str] = Field(default_factory=list)
+
+
+class FixPreviewRequest(BaseModel):
+    file_id: str
+    label_column: str | None = None
+    operations: list[FixOperation] = Field(default_factory=list)
+
+
+class FixPreviewResponse(BaseModel):
+    original_modified: bool = False
+    before: FixPreviewSummary
+    after: FixPreviewSummary
+    rows_removed_total: int = 0
+    columns_removed_total: int = 0
+    cells_changed_total: int = 0
+    applied_operations: list[FixOperationResult] = Field(default_factory=list)
+    preview_columns: list[str] = Field(default_factory=list)
+    preview_rows: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class AuditResponse(BaseModel):
     file_id: str
     row_count: int
@@ -102,6 +216,7 @@ class AuditResponse(BaseModel):
     missing_values: Dict[str, float]
     schema_validation: SchemaValidationResult
     outliers: OutlierDetectionResult
+    profile: DatasetProfile | None = None
     health_hints: List[str]
 
 

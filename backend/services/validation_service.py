@@ -163,6 +163,7 @@ def validate_schema(
         for column, rule in (confirmed_rules or {}).items()
     }
     errors: list[dict[str, Any]] = []
+    warnings: list[dict[str, str]] = []
     error_count = 0
 
     def add_error(
@@ -209,6 +210,17 @@ def validate_schema(
                     "required",
                     "column present",
                     f"Required column '{column}' is missing.",
+                )
+            else:
+                warnings.append(
+                    {
+                        "column": column,
+                        "rule": "column_not_found",
+                        "message": (
+                            f"Column '{column}' was not found in this file; "
+                            "the schema rule was not checked."
+                        ),
+                    }
                 )
             continue
 
@@ -306,6 +318,8 @@ def validate_schema(
         "error_count": error_count,
         "errors": errors,
         "errors_truncated": error_count > len(errors),
+        "warning_count": len(warnings),
+        "warnings": warnings,
         "suggestions": infer_schema_suggestions(df),
     }
 

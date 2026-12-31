@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { searchDataset } from "../services/api";
 
+const PREVIEW_CHAR_LIMIT = 280;
+
 const styles = {
   card: {
     border: "1px solid var(--border-subtle)",
@@ -13,7 +15,7 @@ const styles = {
   },
   history: {
     minHeight: 180,
-    maxHeight: 320,
+    maxHeight: 340,
     overflowY: "auto",
     display: "flex",
     flexDirection: "column",
@@ -44,10 +46,72 @@ const styles = {
     borderRadius: 10,
     padding: "0 1rem",
     background: "var(--text-primary)",
-    color: "#000000",
+    color: "var(--bg-app)",
     fontWeight: 700,
+    cursor: "pointer",
+  },
+  toggleButton: {
+    marginTop: "0.35rem",
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    color: "var(--text-primary)",
+    textDecoration: "underline",
+    fontSize: "0.82rem",
+    fontWeight: 600,
+    cursor: "pointer",
   },
 };
+
+function formatSearchText(text) {
+  return String(text ?? "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function deduplicateMatches(matches) {
+  const seen = new Set();
+  return (matches ?? []).filter((match) => {
+    const key = formatSearchText(match.text).toLowerCase().replace(/\s+/g, " ");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function SearchMatchRow({ match }) {
+  const [expanded, setExpanded] = useState(false);
+  const fullText = formatSearchText(match.text);
+  const isLong = fullText.length > PREVIEW_CHAR_LIMIT;
+  const shownText =
+    isLong && !expanded ? `${fullText.slice(0, PREVIEW_CHAR_LIMIT).trimEnd()}…` : fullText;
+
+  return (
+    <div
+      style={{
+        marginTop: "0.65rem",
+        paddingTop: "0.65rem",
+        borderTop: "1px solid var(--border-subtle)",
+        fontSize: "0.9rem",
+      }}
+    >
+      <div style={{ whiteSpace: "pre-wrap" }}>{shownText}</div>
+      {isLong && (
+        <button
+          type="button"
+          style={styles.toggleButton}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      )}
+      <div style={{ marginTop: "0.25rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
+        Row {match.row_index}
+      </div>
+    </div>
+  );
+}
 
 function DatasetChat({ fileId }) {
   const [query, setQuery] = useState("");
@@ -78,14 +142,15 @@ function DatasetChat({ fileId }) {
 
     try {
       const response = await searchDataset(fileId, submittedQuery);
+      const uniqueMatches = deduplicateMatches(response.matches);
       setMessages((current) => [
         ...current,
         {
           role: "system",
-          text: response.matches.length
-            ? "Here are the most relevant dataset rows:"
-            : "No matching rows yet. If the audit just finished, the search index may still be building (large files take a few minutes) - try again shortly.",
-          matches: response.matches,
+          text: uniqueMatches.length
+            ? "Closest matches from your dataset — results may not be relevant to your question."
+            : "No close matching rows found for this question. (If the audit just finished, the search index may still be building — try again shortly.)",
+          matches: uniqueMatches,
         },
       ]);
     } catch (error) {
@@ -107,7 +172,7 @@ function DatasetChat({ fileId }) {
       <div>
         <h3 style={{ margin: 0, color: "var(--text-primary)" }}>Ask your dataset</h3>
         <p style={{ margin: "0.35rem 0 0", color: "var(--text-secondary)", fontSize: "0.9rem" }}>
-          Search the indexed text rows with a natural-language question.
+          Search the indexed text rows. Results are closest matches and may not be relevant.
         </p>
       </div>
 
@@ -124,20 +189,7 @@ function DatasetChat({ fileId }) {
           >
             <div>{message.text}</div>
             {message.matches?.map((match) => (
-              <div
-                key={`${match.row_index}-${match.text}`}
-                style={{
-                  marginTop: "0.65rem",
-                  paddingTop: "0.65rem",
-                  borderTop: "1px solid var(--border-subtle)",
-                  fontSize: "0.9rem",
-                }}
-              >
-                <div>{match.text}</div>
-                <div style={{ marginTop: "0.25rem", color: "var(--text-secondary)", fontSize: "0.78rem" }}>
-                  Row {match.row_index} | Relative relevance {Number(match.score).toFixed(2)}
-                </div>
-              </div>
+              <SearchMatchRow key={`${match.row_index}-${match.text}`} match={match} />
             ))}
           </div>
         ))}

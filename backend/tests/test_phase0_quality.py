@@ -574,3 +574,50 @@ def test_full_audit_without_test_file_or_split_assigns_letter_grade(monkeypatch)
     assert report.check_confidence["train_test_leakage"].level == "unavailable"
     assert report.grade != "Incomplete"
     assert report.grade in {"A", "B", "C", "D"}
+
+
+def test_streaming_full_audit_emits_real_per_check_progress(monkeypatch):
+    import json
+
+    df = pd.DataFrame(
+        {
+            "text": [f"class_{'a' if index % 2 == 0 else 'b'} sample {index}" for index in range(100)],
+            "label": [index % 2 for index in range(100)],
+        }
+    )
+    monkeypatch.setattr(
+        full_audit,
+        "get_file_bytes",
+        lambda _file_id: df.to_csv(index=False).encode("utf-8"),
+    )
+    monkeypatch.setattr(full_audit, "ingest_dataset", lambda *_args: None)
+    monkeypatch.setattr(
+        text_service,
+        "get_embedding_model",
+        lambda: _DeterministicEmbeddingModel(),
+    )
+
+    async def collect():
+        response = await full_audit.audit_full_streaming(
+            FullAuditRequest(
+                file_id="stream-progress-test",
+                label_column="label",
+                text_column="text",
+            ),
+            BackgroundTasks(),
+        )
+        events = []
+        async for chunk in response.body_iterator:
+            if chunk.startswith("data: "):
+                events.append(json.loads(chunk[6:].strip()))
+        return events
+
+    events = asyncio.run(collect())
+    progress_values = [event["progress"] for event in events if event["stage"] == "text"]
+
+    assert progress_values == [40, 50, 60, 70, 80]
+    assert events[-1]["stage"] == "complete"
+    assert events[-1]["progress"] == 100
+    assert events[0]["progress"] < 30
+    all_progress = [event["progress"] for event in events]
+    assert all_progress == sorted(all_progress)

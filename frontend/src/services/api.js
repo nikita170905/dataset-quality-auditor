@@ -29,9 +29,25 @@ export async function uploadFile(file) {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await axios.post(`${API_BASE_URL}/upload`, formData, {
-    headers: { "Content-Type": "multipart/form-data" },
-  });
+  let response;
+  try {
+    response = await axios.post(`${API_BASE_URL}/upload`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  } catch (error) {
+    if (error?.response?.status === 413) {
+      const detail = error.response?.data?.detail;
+      const hasLimit =
+        typeof detail === "string" &&
+        detail.trim().length > 0 &&
+        /limit|bytes|mb|mib|kb/i.test(detail);
+      throw new Error(
+        hasLimit ? detail : "File is too large. The maximum size is 20 MB.",
+        { cause: error }
+      );
+    }
+    throw error;
+  }
 
   const data = await handleResponse(response);
   return {
@@ -108,6 +124,44 @@ export async function searchDataset(file_id, query, top_k = 5) {
   });
 
   return handleResponse(response);
+}
+
+/**
+ * Previews read-only fix operations on a copy without mutating the uploaded file.
+ */
+export async function previewFixes(file_id, operations, label_column = null) {
+  const response = await axios.post(`${API_BASE_URL}/audit/preview-fixes`, {
+    file_id,
+    label_column: label_column || null,
+    operations,
+  });
+
+  return handleResponse(response);
+}
+
+/**
+ * Generates and downloads a separate cleaned CSV copy without mutating the uploaded file.
+ */
+export async function downloadCleanedPreview(file_id, operations, label_column = null) {
+  const response = await axios.post(
+    `${API_BASE_URL}/audit/preview-fixes/export`,
+    {
+      file_id,
+      label_column: label_column || null,
+      operations,
+    },
+    { responseType: "blob" }
+  );
+
+  const blob = new Blob([response.data], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "cleaned_preview.csv";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 /**

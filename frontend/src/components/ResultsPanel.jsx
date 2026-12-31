@@ -1,6 +1,7 @@
 import DuplicateAnalysisSummary from "./DuplicateAnalysisSummary";
-import CheckConfidencePanel from "./CheckConfidencePanel";
 import SchemaAndOutlierSummary from "./SchemaAndOutlierSummary";
+import DataProfilePanel from "./DataProfilePanel";
+import FixPreviewPanel from "./FixPreviewPanel";
 
 const badgeStyles = {
   base: {
@@ -274,7 +275,7 @@ const getStatusBadge = (value, type) => {
   return badgeStyles.warning;
 };
 
-function ResultsPanel({ result }) {
+function ResultsPanel({ result, labelColumn = null }) {
   if (!result) {
     return (
       <div style={styles.card}>
@@ -288,7 +289,9 @@ function ResultsPanel({ result }) {
   if (!isTextResult) {
     const duplicateCount = result.duplicate_rows?.count ?? 0;
     const classEntries = Object.entries(result.class_distribution ?? {});
-    const missingEntries = Object.entries(result.missing_values ?? {});
+    const missingEntries = Object.entries(result.missing_values ?? {}).filter(
+      ([, percent]) => Number(percent) > 0
+    );
     const totalClassCount = classEntries.reduce((sum, [, count]) => sum + count, 0);
 
     return (
@@ -348,6 +351,10 @@ function ResultsPanel({ result }) {
           schemaValidation={result.schema_validation}
           outliers={result.outliers}
         />
+        <div style={{ display: "grid", gap: "1rem", marginTop: "1rem" }}>
+          <DataProfilePanel profile={result.profile} />
+          <FixPreviewPanel fileId={result.file_id} labelColumn={labelColumn} />
+        </div>
 
         <div style={{ display: "grid", gap: "1.5rem", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
           <div style={styles.section}>
@@ -376,11 +383,9 @@ function ResultsPanel({ result }) {
             )}
           </div>
 
-          <div style={styles.section}>
-            <h3 style={styles.sectionTitle}>Missing values</h3>
-            {missingEntries.length === 0 ? (
-              <div style={styles.emptyState}>No missing value metrics available.</div>
-            ) : (
+          {missingEntries.length > 0 && (
+            <div style={styles.section}>
+              <h3 style={styles.sectionTitle}>Missing values</h3>
               <table style={styles.table}>
                 <thead>
                   <tr>
@@ -396,15 +401,15 @@ function ResultsPanel({ result }) {
                       <td style={styles.td}>{percent.toFixed(2)}%</td>
                       <td style={styles.td}>
                         <span style={{ ...badgeStyles.base, ...getStatusBadge(percent, "missing") }}>
-                          {percent === 0 ? "Healthy" : percent <= 20 ? "Warning" : "Risk"}
+                          {percent <= 20 ? "Warning" : "Risk"}
                         </span>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -414,6 +419,20 @@ function ResultsPanel({ result }) {
   const labelNoiseIssues = Array.isArray(result.label_noise_issues) ? result.label_noise_issues : [];
   const spuriousCorrelations = result.spurious_correlations ?? {};
   const checkStatus = result.check_status ?? {};
+  const checkConfidence = result.check_confidence ?? {};
+  const shortWarning = (key) => {
+    const conf = checkConfidence[key];
+    if (!conf || conf.level === "high" || conf.level === "unavailable") return null;
+    if (conf.level === "low" && conf.class_count >= 10) {
+      return { text: `⚠ Low confidence (${conf.class_count} classes)`, reason: conf.reason };
+    }
+    return {
+      text: conf.level === "low" ? "⚠ Low confidence" : "⚠ Medium confidence",
+      reason: conf.reason,
+    };
+  };
+  const noiseWarning = shortWarning("label_noise_issues");
+  const domainWarning = shortWarning("domain_relevance");
   const statusDescription = (status) =>
     status === "failed" ? "Check failed" : status === "skipped" ? "Check skipped" : null;
 
@@ -430,7 +449,6 @@ function ResultsPanel({ result }) {
         analysis={result.duplicate_analysis}
         status={checkStatus.text_duplicate_analysis}
       />
-      <CheckConfidencePanel confidence={result.check_confidence} />
 
       <div style={styles.textLayout}>
         <div style={styles.textSummaryGrid}>
@@ -448,6 +466,11 @@ function ResultsPanel({ result }) {
             <p style={styles.mutedText}>
               {Number(result.label_noise_checked_rows ?? 0).toLocaleString()} rows checked
             </p>
+            {noiseWarning && (
+              <p style={{ margin: "0.35rem 0 0", color: "#f59e0b", fontSize: "0.78rem", fontWeight: 600 }} title={noiseWarning.reason}>
+                {noiseWarning.text}
+              </p>
+            )}
           </div>
           {checkStatus.domain_relevance && checkStatus.domain_relevance !== "skipped" && (
             <div style={{ ...styles.metricCard, borderTop: "1px solid var(--border-subtle)" }}>
@@ -461,109 +484,120 @@ function ResultsPanel({ result }) {
                   {Number(result.domain_suitability_score).toFixed(2)} / 100
                 </p>
               )}
+              {domainWarning && (
+                <p style={{ margin: "0.35rem 0 0", color: "#f59e0b", fontSize: "0.78rem", fontWeight: 600 }} title={domainWarning.reason}>
+                  {domainWarning.text}
+                </p>
+              )}
             </div>
           )}
         </div>
 
-        <div style={styles.textSection}>
-          <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>
-            Annotation Inconsistencies ({Number(result.check_row_counts?.semantic_inconsistencies ?? 0).toLocaleString()} rows checked)
-          </h3>
-          {semanticInconsistencies.length === 0 ? (
-            <div style={styles.emptyState}>
-              {statusDescription(checkStatus.semantic_inconsistencies) ?? "No text annotation conflicts discovered."}
-            </div>
-          ) : (
-            <div style={styles.conflictStack}>
-              {semanticInconsistencies.map((item, index) => (
-                <div key={`${item.idx_1}-${item.idx_2}-${index}`} style={styles.conflictCard}>
-                  <div style={styles.conflictMeta}>
-                    <span>Row {item.idx_1}</span>
-                    <span>vs</span>
-                    <span>Row {item.idx_2}</span>
-                    <span>Similarity {(Number(item.similarity ?? 0) * 100).toFixed(2)}%</span>
-                  </div>
-                  <div style={styles.conflictGrid}>
-                    <div style={styles.conflictBlock}>
-                      <div style={{ color: "var(--text-secondary)" }}>Text 1</div>
-                      <div>{item.text_1}</div>
-                      <div style={{ marginTop: "0.5rem", color: "var(--text-primary)", fontWeight: 700 }}>
-                        Label: {item.label_1}
+        {(semanticInconsistencies.length > 0 || checkStatus.semantic_inconsistencies === "failed") && (
+          <div style={styles.textSection}>
+            <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>
+              Annotation Inconsistencies ({Number(result.check_row_counts?.semantic_inconsistencies ?? 0).toLocaleString()} rows checked)
+            </h3>
+            {semanticInconsistencies.length === 0 ? (
+              <div style={styles.emptyState}>
+                {statusDescription(checkStatus.semantic_inconsistencies)}
+              </div>
+            ) : (
+              <div style={styles.conflictStack}>
+                {semanticInconsistencies.map((item, index) => (
+                  <div key={`${item.idx_1}-${item.idx_2}-${index}`} style={styles.conflictCard}>
+                    <div style={styles.conflictMeta}>
+                      <span>Row {item.idx_1}</span>
+                      <span>vs</span>
+                      <span>Row {item.idx_2}</span>
+                      <span>Similarity {(Number(item.similarity ?? 0) * 100).toFixed(2)}%</span>
+                    </div>
+                    <div style={styles.conflictGrid}>
+                      <div style={styles.conflictBlock}>
+                        <div style={{ color: "var(--text-secondary)" }}>Text 1</div>
+                        <div>{item.text_1}</div>
+                        <div style={{ marginTop: "0.5rem", color: "var(--text-primary)", fontWeight: 700 }}>
+                          Label: {item.label_1}
+                        </div>
+                      </div>
+                      <div style={styles.conflictBlock}>
+                        <div style={{ color: "var(--text-secondary)" }}>Text 2</div>
+                        <div>{item.text_2}</div>
+                        <div style={{ marginTop: "0.5rem", color: "var(--text-primary)", fontWeight: 700 }}>
+                          Label: {item.label_2}
+                        </div>
                       </div>
                     </div>
-                    <div style={styles.conflictBlock}>
-                      <div style={{ color: "var(--text-secondary)" }}>Text 2</div>
-                      <div>{item.text_2}</div>
-                      <div style={{ marginTop: "0.5rem", color: "var(--text-primary)", fontWeight: 700 }}>
-                        Label: {item.label_2}
-                      </div>
-                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
-        <div style={styles.textSection}>
-          <h3 style={{ ...styles.textSectionTitle, color: "var(--color-yellow)" }}>
-            Cleanlab Algorithmic Label Noise ({Number(result.check_row_counts?.label_noise_issues ?? result.label_noise_checked_rows ?? 0).toLocaleString()} rows checked)
-          </h3>
-          {labelNoiseIssues.length === 0 ? (
-            <div style={styles.emptyState}>
-              {statusDescription(checkStatus.label_noise_issues) ?? "No label noise issues detected."}
-            </div>
-          ) : (
-            <div style={styles.textTableWrap}>
-              <table style={styles.darkTable}>
-                <thead>
-                  <tr>
-                    <th style={styles.darkTh}>Text Sample</th>
-                    <th style={styles.darkTh}>Assigned Dataset Label</th>
-                    <th style={styles.darkTh}>Algorithmic Suggestion</th>
-                    <th style={styles.darkTh}>Quality Score</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {labelNoiseIssues.map((item, index) => (
-                    <tr key={`${item.idx}-${index}`}>
-                      <td style={styles.darkTd}>{item.text}</td>
-                      <td style={{ ...styles.darkTd, ...styles.mutedText }}>{item.given_label}</td>
-                      <td style={{ ...styles.darkTd, ...styles.suggestionText }}>{item.suggested_label}</td>
-                      <td style={styles.darkTd}>{Number(item.label_quality ?? 0).toFixed(4)}</td>
+        {(labelNoiseIssues.length > 0 || checkStatus.label_noise_issues === "failed") && (
+          <div style={styles.textSection}>
+            <h3 style={{ ...styles.textSectionTitle, color: "var(--color-yellow)" }}>
+              Suspected Label Noise ({Number(result.check_row_counts?.label_noise_issues ?? result.label_noise_checked_rows ?? 0).toLocaleString()} rows checked)
+            </h3>
+            {labelNoiseIssues.length === 0 ? (
+              <div style={styles.emptyState}>
+                {statusDescription(checkStatus.label_noise_issues)}
+              </div>
+            ) : (
+              <div style={styles.textTableWrap}>
+                <table style={styles.darkTable}>
+                  <thead>
+                    <tr>
+                      <th style={styles.darkTh}>Text Sample</th>
+                      <th style={styles.darkTh}>Assigned Dataset Label</th>
+                      <th style={styles.darkTh}>Algorithmic Suggestion</th>
+                      <th style={styles.darkTh}>Quality Score</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div style={styles.textSection}>
-          <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>
-            Spurious Shortcut Correlations ({Number(result.check_row_counts?.spurious_correlations ?? 0).toLocaleString()} rows checked)
-          </h3>
-          {Object.keys(spuriousCorrelations).length === 0 ? (
-            <div style={styles.emptyState}>
-              {statusDescription(checkStatus.spurious_correlations) ?? "No shortcut correlation signals available."}
-            </div>
-          ) : (
-            <div style={styles.correlationGrid}>
-              {Object.entries(spuriousCorrelations).map(([className, tokens]) => (
-                <div key={className} style={styles.correlationCard}>
-                  <h4 style={styles.correlationTitle}>{className}</h4>
-                  <div style={styles.badgeCloud}>
-                    {tokens.map((tokenItem, index) => (
-                      <span key={`${className}-${tokenItem.token}-${index}`} style={styles.badgeTag}>
-                        [ {tokenItem.token} | {Number(tokenItem.correlation_score ?? 0).toFixed(4)} ]
-                      </span>
+                  </thead>
+                  <tbody>
+                    {labelNoiseIssues.map((item, index) => (
+                      <tr key={`${item.idx}-${index}`}>
+                        <td style={styles.darkTd}>{item.text}</td>
+                        <td style={{ ...styles.darkTd, ...styles.mutedText }}>{item.given_label}</td>
+                        <td style={{ ...styles.darkTd, ...styles.suggestionText }}>{item.suggested_label}</td>
+                        <td style={styles.darkTd}>{Number(item.label_quality ?? 0).toFixed(4)}</td>
+                      </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {(Object.keys(spuriousCorrelations).length > 0 || checkStatus.spurious_correlations === "failed") && (
+          <div style={styles.textSection}>
+            <h3 style={{ ...styles.textSectionTitle, color: "var(--text-primary)" }}>
+              Spurious Shortcut Correlations ({Number(result.check_row_counts?.spurious_correlations ?? 0).toLocaleString()} rows checked)
+            </h3>
+            {Object.keys(spuriousCorrelations).length === 0 ? (
+              <div style={styles.emptyState}>
+                {statusDescription(checkStatus.spurious_correlations)}
+              </div>
+            ) : (
+              <div style={styles.correlationGrid}>
+                {Object.entries(spuriousCorrelations).map(([className, tokens]) => (
+                  <div key={className} style={styles.correlationCard}>
+                    <h4 style={styles.correlationTitle}>{className}</h4>
+                    <div style={styles.badgeCloud}>
+                      {tokens.map((tokenItem, index) => (
+                        <span key={`${className}-${tokenItem.token}-${index}`} style={styles.badgeTag}>
+                          [ {tokenItem.token} | {Number(tokenItem.correlation_score ?? 0).toFixed(4)} ]
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

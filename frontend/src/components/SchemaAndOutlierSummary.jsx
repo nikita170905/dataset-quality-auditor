@@ -13,6 +13,27 @@ const mutedStyle = {
   fontSize: "0.9rem",
 };
 
+const summaryStyle = {
+  cursor: "pointer",
+  fontWeight: 700,
+  color: "var(--text-primary)",
+};
+
+const warningStyle = {
+  ...panelStyle,
+  border: "1px solid rgba(245, 158, 11, 0.35)",
+  borderLeft: "4px solid #f59e0b",
+  background: "rgba(245, 158, 11, 0.12)",
+};
+
+const scrollableListStyle = {
+  display: "grid",
+  gap: "0.5rem",
+  maxHeight: 320,
+  overflowY: "auto",
+  paddingRight: "0.25rem",
+};
+
 function displayValue(value) {
   if (value === null || value === undefined) return "—";
   if (typeof value === "string") return value;
@@ -21,17 +42,17 @@ function displayValue(value) {
 
 function OutlierTable({ title, group }) {
   const examples = group?.examples ?? [];
+  const count = Number(group?.count ?? 0);
+  if (count === 0) return null;
 
   return (
-    <div style={panelStyle}>
-      <h4 style={{ margin: 0, color: "var(--text-primary)" }}>
-        {title}: {Number(group?.count ?? 0).toLocaleString()}
-      </h4>
+    <details style={panelStyle}>
+      <summary style={summaryStyle}>
+        {title}: {count.toLocaleString()}
+      </summary>
       <p style={mutedStyle}>{group?.method ?? "No method details available."}</p>
-      {examples.length === 0 ? (
-        <p style={mutedStyle}>No {title.toLowerCase()} flagged for review.</p>
-      ) : (
-        <div style={{ overflowX: "auto" }}>
+      {examples.length > 0 && (
+        <div style={{ overflowX: "auto", maxHeight: 360, overflowY: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
             <thead>
               <tr>
@@ -82,80 +103,83 @@ function OutlierTable({ title, group }) {
       {group?.examples_truncated && (
         <p style={mutedStyle}>Showing a bounded sample; the count includes all flagged rows.</p>
       )}
-    </div>
+    </details>
   );
 }
 
 function SchemaAndOutlierSummary({ schemaValidation, outliers }) {
-  if (!schemaValidation && !outliers) return null;
-
   const errors = schemaValidation?.errors ?? [];
-  const suggestions = schemaValidation?.suggestions ?? [];
+  const warnings = schemaValidation?.warnings ?? [];
+  const errorCount = Number(schemaValidation?.error_count ?? errors.length);
+  const warningCount = Number(schemaValidation?.warning_count ?? warnings.length);
+  const hasSchemaRules =
+    Number(schemaValidation?.confirmed_rule_count ?? 0) > 0 ||
+    errorCount > 0 ||
+    warningCount > 0;
+
+  const numericCount = Number(outliers?.numeric?.count ?? 0);
+  const textCount = Number(outliers?.text?.count ?? 0);
+  const hasOutliers = numericCount > 0 || textCount > 0;
+
+  if (!hasSchemaRules && !hasOutliers) return null;
 
   return (
     <section
       aria-label="Schema validation and outlier review"
-      style={{ display: "grid", gap: "1rem", marginTop: "1.5rem" }}
+      style={{ display: "grid", gap: "1rem", marginTop: "1rem" }}
     >
-      <div style={panelStyle}>
-        <div>
-          <h3 style={{ margin: 0, color: "var(--text-primary)" }}>Schema validation</h3>
-          <p style={{ ...mutedStyle, marginTop: "0.45rem" }}>
-            {Number(schemaValidation?.error_count ?? 0).toLocaleString()} confirmed-rule
-            violations. Inferred patterns below are suggestions only; rows are not changed.
-          </p>
-        </div>
-        {errors.length > 0 && (
-          <div style={{ display: "grid", gap: "0.5rem" }}>
-            {errors.map((error, index) => (
-              <div key={`${error.column}-${error.rule}-${error.row_index}-${index}`} style={panelStyle}>
-                <strong style={{ color: "var(--text-primary)" }}>
-                  {error.column} · {error.rule}
-                  {error.row_index == null ? "" : ` · row ${error.row_index}`}
-                </strong>
-                <span style={mutedStyle}>{error.message}</span>
-                <span style={mutedStyle}>
-                  Expected {error.expected}; found {displayValue(error.actual)}.
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        {schemaValidation?.errors_truncated && (
-          <p style={mutedStyle}>The API response contains a bounded sample of validation errors.</p>
-        )}
-        {suggestions.length > 0 && (
-          <div style={{ display: "grid", gap: "0.5rem" }}>
-            <h4 style={{ margin: 0, color: "var(--text-primary)" }}>Inferred suggestions</h4>
-            {suggestions.map((suggestion) => (
-              <div key={suggestion.column} style={panelStyle}>
-                <strong style={{ color: "var(--text-primary)" }}>
-                  {suggestion.column}: {suggestion.data_type}
-                </strong>
-                <span style={mutedStyle}>
-                  Observed range: {displayValue(suggestion.minimum)} to {displayValue(suggestion.maximum)}
-                </span>
-                {suggestion.allowed_values && (
+      {hasSchemaRules && (
+        <details style={panelStyle}>
+          <summary style={summaryStyle}>
+            Schema validation: {errorCount.toLocaleString()} violation
+            {errorCount === 1 ? "" : "s"}
+            {warningCount > 0
+              ? ` · ${warningCount.toLocaleString()} warning${warningCount === 1 ? "" : "s"}`
+              : ""}
+          </summary>
+          {errors.length === 0 && warnings.length === 0 ? (
+            <p style={mutedStyle}>All confirmed schema rules passed.</p>
+          ) : (
+            <div style={scrollableListStyle}>
+              {warnings.map((warning, index) => (
+                <div key={`${warning.column}-${warning.rule}-${index}`} style={warningStyle} role="alert">
+                  <strong style={{ color: "var(--text-primary)" }}>
+                    {warning.column} · column not found
+                  </strong>
+                  <span style={mutedStyle}>{warning.message}</span>
+                </div>
+              ))}
+              {errors.map((error, index) => (
+                <div
+                  key={`${error.column}-${error.rule}-${error.row_index}-${index}`}
+                  style={panelStyle}
+                >
+                  <strong style={{ color: "var(--text-primary)" }}>
+                    {error.column} · {error.rule}
+                    {error.row_index == null ? "" : ` · row ${error.row_index}`}
+                  </strong>
+                  <span style={mutedStyle}>{error.message}</span>
                   <span style={mutedStyle}>
-                    Observed values: {suggestion.allowed_values.map(displayValue).join(", ")}
+                    Expected {error.expected}; found {displayValue(error.actual)}.
                   </span>
-                )}
-                <span style={mutedStyle}>
-                  Column appeared {suggestion.suggested_required ? "complete" : "nullable"} in this file.
-                  Confirm rules explicitly with the API `schema_rules` field to report violations.
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {schemaValidation?.errors_truncated && (
+            <p style={mutedStyle}>Showing a bounded sample of validation errors.</p>
+          )}
+        </details>
+      )}
 
-      <div style={{ display: "grid", gap: "1rem" }}>
-        <h3 style={{ margin: 0, color: "var(--text-primary)" }}>Outliers for review</h3>
-        <p style={mutedStyle}>Review flags only; no rows are deleted or modified.</p>
-        <OutlierTable title="Numeric outliers" group={outliers?.numeric} />
-        <OutlierTable title="Text-length outliers" group={outliers?.text} />
-      </div>
+      {hasOutliers && (
+        <div style={{ display: "grid", gap: "0.75rem" }}>
+          <h3 style={{ margin: 0, color: "var(--text-primary)" }}>Outliers for review</h3>
+          <p style={mutedStyle}>Review flags only; no rows are deleted or modified.</p>
+          <OutlierTable title="Numeric outliers" group={outliers?.numeric} />
+          <OutlierTable title="Text-length outliers" group={outliers?.text} />
+        </div>
+      )}
     </section>
   );
 }

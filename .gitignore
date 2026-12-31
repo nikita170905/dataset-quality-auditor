@@ -32,6 +32,20 @@ grid_search.py
 make_test_datasets.py
 *.npy
 benchmarks/*/checkpoints/
+benchmarks/results/
+benchmarks/results_2000/
+benchmarks/results_2000_v2/flipped_rows.csv
+benchmarks/phase4_*_full_*.json
+benchmarks/phase4_before_*
+benchmarks/phase4_after_*
+benchmarks/phase4_venv_*
+benchmarks/phase4_rerun_*_256.json
+benchmarks/verify_*
+tune_cutoff.py
+dataset_audit_report.json
+PROJECT_LOG.md
+old/
+
 
 # System, IDE, and Logs
 .DS_Store

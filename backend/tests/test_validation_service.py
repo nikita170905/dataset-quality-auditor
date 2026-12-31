@@ -142,3 +142,27 @@ def test_tabular_audit_includes_separate_schema_and_outlier_results():
         original_metrics,
         None,
     )
+
+
+def test_missing_non_required_schema_rule_column_emits_warning():
+    frame = pd.DataFrame({"age": [25, 30], "label": ["a", "b"]})
+    rules = {
+        "agee": {"data_type": "integer", "minimum": 0, "maximum": 120},
+        "customer_id": {"required": True},
+    }
+
+    report = validate_schema(frame, rules)
+
+    assert report["confirmed_rule_count"] == 2
+    assert report["error_count"] == 1
+    assert report["errors"][0]["column"] == "customer_id"
+    assert report["errors"][0]["rule"] == "required"
+    assert report["warning_count"] == 1
+    assert report["warnings"][0]["column"] == "agee"
+    assert report["warnings"][0]["rule"] == "column_not_found"
+    assert "not found" in report["warnings"][0]["message"].lower()
+
+    audit_report = compute_tabular_audit("file-id", frame, "label", rules)
+    response = AuditResponse(**audit_report)
+    assert response.schema_validation.warning_count == 1
+    assert response.schema_validation.warnings[0].column == "agee"

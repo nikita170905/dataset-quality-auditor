@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { uploadFile, runAudit, runTextAudit, runFullAuditStreaming } from "./services/api";
 import UploadBox from "./components/UploadBox";
 import AuditForm from "./components/AuditForm";
@@ -275,7 +275,7 @@ function Workspace() {
                   placeItems: "center",
                   backgroundColor: step.active ? "var(--text-primary)" : "transparent",
                   border: `1px solid ${step.active ? "var(--text-primary)" : "var(--border-color)"}`,
-                  color: step.active ? "#ffffff" : "var(--text-secondary)",
+                  color: step.active ? "var(--bg-app)" : "var(--text-secondary)",
                   fontSize: "0.9rem",
                   fontWeight: 700,
                   flexShrink: 0,
@@ -329,33 +329,6 @@ function Workspace() {
             uploadLoading={uploadLoading}
           />
 
-          {fileId && (
-            <div
-              style={{
-                borderRadius: 20,
-                border: "1px solid var(--border-color)",
-                backgroundColor: "rgba(91, 43, 224, 0.08)",
-                padding: "1rem 1.25rem",
-                color: "var(--text-primary)",
-              }}
-            >
-              <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-                Active system token
-              </p>
-              <p
-                style={{
-                  margin: "0.5rem 0 0",
-                  fontSize: "0.95rem",
-                  color: "var(--text-primary)",
-                  wordBreak: "break-all",
-                  fontWeight: "500",
-                }}
-              >
-                {fileId}
-              </p>
-            </div>
-          )}
-
           {fileId && !auditLoading && (
             <AuditForm
               key={fileId}
@@ -402,7 +375,7 @@ function Workspace() {
           isFullReport ? (
             <HealthDashboard result={auditResult} projectIntent={projectIntent} />
           ) : (
-            <ResultsPanel result={auditResult} />
+            <ResultsPanel result={auditResult} labelColumn={inferredLabelColumn} />
           )
         ) : null}
       </div>

@@ -3,8 +3,16 @@ import io
 
 import pandas as pd
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi.responses import Response
 
-from schemas.tabular_schemas import AuditRequest, AuditResponse, FileUploadResponse
+from schemas.tabular_schemas import (
+    AuditRequest,
+    AuditResponse,
+    FileUploadResponse,
+    FixPreviewRequest,
+    FixPreviewResponse,
+)
+from services.fix_preview_service import apply_fix_operations, preview_fixes
 from services.schema_service import infer_schema
 from services.tabular_service import compute_tabular_audit
 from storage import (
@@ -118,3 +126,75 @@ async def audit_tabular(request: AuditRequest) -> AuditResponse:
         request.schema_rules,
     )
     return AuditResponse(**audit_result)
+
+
+def _load_dataframe_for_file(file_bytes: bytes | None) -> pd.DataFrame:
+    if file_bytes is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="File not found.",
+        )
+    try:
+        return pd.read_csv(io.BytesIO(file_bytes))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to parse CSV file: {exc}",
+        ) from exc
+
+
+@router.post("/audit/preview-fixes", response_model=FixPreviewResponse)
+@audit_file_lease(lambda arguments: (arguments["request"].file_id,))
+async def preview_dataset_fixes(request: FixPreviewRequest) -> FixPreviewResponse:
+    """Preview read-only cleanup operations on a copy without modifying the uploaded file."""
+    file_bytes = await asyncio.to_thread(get_file_bytes, request.file_id)
+    df = await asyncio.to_thread(_load_dataframe_for_file, file_bytes)
+    try:
+        result = await asyncio.to_thread(
+            preview_fixes,
+            df,
+            request.operations,
+            request.label_column,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    return FixPreviewResponse(**result)
+
+
+@router.post("/audit/preview-fixes/export")
+@audit_file_lease(lambda arguments: (arguments["request"].file_id,))
+async def export_cleaned_preview(request: FixPreviewRequest) -> Response:
+    """Generate and download a separate cleaned CSV copy without mutating the original upload."""
+    file_bytes = await asyncio.to_thread(get_file_bytes, request.file_id)
+    df = await asyncio.to_thread(_load_dataframe_for_file, file_bytes)
+    if request.label_column and request.label_column not in df.columns:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Label column '{request.label_column}' not found.",
+        )
+    try:
+        cleaned, _ = await asyncio.to_thread(
+            apply_fix_operations,
+            df,
+            request.operations,
+            request.label_column,
+        )
+        csv_bytes = await asyncio.to_thread(
+            lambda frame: frame.to_csv(index=False).encode("utf-8"),
+            cleaned,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    return Response(
+        content=csv_bytes,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="cleaned_preview.csv"',
+        },
+    )

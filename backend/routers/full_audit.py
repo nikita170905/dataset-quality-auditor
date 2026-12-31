@@ -98,6 +98,15 @@ def _load_optional_test_frame(request: FullAuditRequest) -> pd.DataFrame | None:
         ) from exc
 
 
+_TEXT_CHECK_LABELS = {
+    "semantic_inconsistencies": "semantic inconsistency check",
+    "label_noise_analysis": "label noise analysis",
+    "spurious_correlations": "spurious correlation check",
+    "semantic_consistency_score": "semantic consistency score",
+    "text_duplicate_analysis": "duplicate & leakage analysis",
+}
+
+
 async def run_text_audits_parallel(
     df: pd.DataFrame,
     text_col: str,
@@ -105,6 +114,7 @@ async def run_text_audits_parallel(
     test_df: pd.DataFrame | None = None,
     test_text_col: str | None = None,
     embedding_cache: AuditEmbeddingCache | None = None,
+    on_check_complete=None,
 ) -> tuple[list, list, dict, float | None, float | None, dict[str, str], dict | None, dict[str, str]]:
     """Executes NLP and Cleanlab validation passes concurrently across separate worker threads.
 
@@ -112,25 +122,30 @@ async def run_text_audits_parallel(
         df: The target pandas DataFrame.
         text_col: Name of the textual analysis column.
         label_col: Name of the assigned dataset category column.
+        on_check_complete: Optional callback called with (check_name, status) as each check finishes.
 
     Returns the check results, nullable scores, and explicit status for each check.
     """
     loop = asyncio.get_running_loop()
     embedding_cache = embedding_cache or AuditEmbeddingCache()
 
-    async def run(fn, failure_result, *args, **kwargs):
+    async def run(check_name, fn, failure_result, *args, **kwargs):
         try:
             task = partial(fn, *args, **kwargs)
-            return await loop.run_in_executor(executor, task), "completed", None
+            outcome = (await loop.run_in_executor(executor, task), "completed", None)
         except LabelNoiseCheckSkippedError as exc:
             logger.info("Parallel text check %s skipped: %s", fn.__name__, exc)
-            return failure_result, "skipped", str(exc)
+            outcome = (failure_result, "skipped", str(exc))
         except Exception as e:
             logger.error(f"Parallel streaming sub-task function {fn.__name__} failed: {e}", exc_info=True)
-            return failure_result, "failed", None
+            outcome = (failure_result, "failed", None)
+        if on_check_complete is not None:
+            on_check_complete(check_name, outcome[1])
+        return outcome
 
     results = await asyncio.gather(
         run(
+            "semantic_inconsistencies",
             detect_semantic_inconsistencies,
             [],
             df,
@@ -139,6 +154,7 @@ async def run_text_audits_parallel(
             embedding_cache=embedding_cache,
         ),
         run(
+            "label_noise_analysis",
             compute_label_noise_analysis,
             ([], None),
             df,
@@ -146,8 +162,16 @@ async def run_text_audits_parallel(
             label_col,
             embedding_cache=embedding_cache,
         ),
-        run(detect_spurious_correlations, {}, df, text_col, label_col),
         run(
+            "spurious_correlations",
+            detect_spurious_correlations,
+            {},
+            df,
+            text_col,
+            label_col,
+        ),
+        run(
+            "semantic_consistency_score",
             compute_semantic_consistency_score,
             None,
             df,
@@ -156,6 +180,7 @@ async def run_text_audits_parallel(
             embedding_cache=embedding_cache,
         ),
         run(
+            "text_duplicate_analysis",
             detect_text_duplicates,
             None,
             df,
@@ -530,7 +555,7 @@ async def audit_full_streaming(
                 yield send("error", 0, f"Test text column '{test_text_column}' not found.")
                 return
 
-        yield send("tabular", 20, "Running structural tabular audit validation arrays...")
+        yield send("tabular", 15, "Running tabular audit, schema validation, outliers, and profile...")
         try:
             tabular_result = await asyncio.to_thread(
                 compute_tabular_audit,
@@ -545,7 +570,7 @@ async def audit_full_streaming(
             yield send("error", 0, f"Tabular audit failed: {str(exc)}")
             return
 
-        yield send("tabular", 45, "Tabular audit complete safely.")
+        yield send("tabular", 30, "Tabular audit complete. Starting 5 parallel text checks...")
         text_result = None
         check_reasons: dict[str, str] = {}
         domain_result: dict = {"domain_suitability_score": None, "domain_warning": None}
@@ -559,11 +584,49 @@ async def audit_full_streaming(
             request.split_column,
         )
         if analysis_text_column:
+            progress_queue: asyncio.Queue[tuple[str, str] | None] = asyncio.Queue()
 
-            yield send("text", 50, "Launching parallel NLP worker threads (Inconsistencies, Noise, Correlations)...")
-            
+            async def _run_parallel_with_progress():
+                try:
+                    return await run_text_audits_parallel(
+                        analysis_df,
+                        analysis_text_column,
+                        request.label_column,
+                        test_df,
+                        request.test_text_column or request.text_column,
+                        embedding_cache,
+                        on_check_complete=lambda name, status_val: progress_queue.put_nowait(
+                            (name, status_val)
+                        ),
+                    )
+                finally:
+                    progress_queue.put_nowait(None)
+
+            parallel_task = asyncio.create_task(_run_parallel_with_progress())
+            completed_checks = 0
+            total_checks = len(_TEXT_CHECK_LABELS)
+            while True:
+                event = await progress_queue.get()
+                if event is None:
+                    break
+                check_name, check_outcome = event
+                completed_checks += 1
+                pct = 30 + int((completed_checks / total_checks) * 50)
+                label = _TEXT_CHECK_LABELS.get(check_name, check_name.replace("_", " "))
+                verb = (
+                    "Completed"
+                    if check_outcome == "completed"
+                    else "Skipped"
+                    if check_outcome == "skipped"
+                    else "Failed"
+                )
+                yield send(
+                    "text",
+                    pct,
+                    f"{verb} {label} ({completed_checks}/{total_checks} text checks)...",
+                )
+
             try:
-                # Maintain FIX 3 performance optimization within the stream loop
                 (
                     semantic,
                     noise,
@@ -573,14 +636,7 @@ async def audit_full_streaming(
                     check_status,
                     duplicate_analysis,
                     check_reasons,
-                ) = await run_text_audits_parallel(
-                    analysis_df,
-                    analysis_text_column,
-                    request.label_column,
-                    test_df,
-                    request.test_text_column or request.text_column,
-                    embedding_cache,
-                )
+                ) = await parallel_task
             except Exception as exc:
                 logger.error(f"Parallel text streaming block encountered a fault: {exc}", exc_info=True)
                 semantic, noise, spurious = [], [], {}
@@ -601,6 +657,7 @@ async def audit_full_streaming(
 
             # Domain-aware relevance: only when the user supplied a project intent.
             if request.project_intent:
+                yield send("domain", 85, "Checking domain suitability against project intent...")
                 try:
                     domain_result = await asyncio.to_thread(
                         compute_domain_relevance,
@@ -615,6 +672,7 @@ async def audit_full_streaming(
                 except Exception as exc:
                     logger.error(f"Domain relevance check failed for file_id={request.file_id}: {exc}", exc_info=True)
                     domain_status = "failed"
+                yield send("domain", 90, "Domain suitability check complete.")
 
             check_row_counts = await asyncio.to_thread(
                 _checked_text_row_counts,
@@ -658,7 +716,7 @@ async def audit_full_streaming(
                 embedding_cache,
             )
 
-        yield send("scoring", 90, "Assembling quality score breakdown metrics...")
+        yield send("scoring", 94, "Computing health score, issues, and remediation plan...")
         try:
             score_data = compute_health_score(tabular_result, text_result)
             issues = generate_issues(tabular_result, text_result, score_data["score_breakdown"])

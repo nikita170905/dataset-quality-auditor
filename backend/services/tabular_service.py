@@ -4,6 +4,7 @@ import re
 from typing import Any, Dict
 import numpy as np
 import pandas as pd
+from services.profiling_service import compute_dataset_profile
 from services.validation_service import detect_outliers, validate_schema
 
 ID_MOSTLY_UNIQUE_THRESHOLD = 0.9
@@ -30,6 +31,7 @@ def compute_tabular_audit(
     missing_values = _compute_missing_values(df)
     schema_validation = validate_schema(df, schema_rules)
     outliers = detect_outliers(df)
+    profile = compute_dataset_profile(df)
 
     return {
         "file_id": file_id,
@@ -41,6 +43,7 @@ def compute_tabular_audit(
         "missing_values": missing_values,
         "schema_validation": schema_validation,
         "outliers": outliers,
+        "profile": profile,
         "health_hints": [],
     }
 

@@ -82,15 +82,42 @@ function DynamicLoader({ isLoading, progress, progressMessage }) {
       <p style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.95rem" }}>
         {progressMessage || statusMessages[messageIndex]}
       </p>
-      <progress
-        aria-label="Audit progress"
-        value={Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : undefined}
-        max="100"
-        style={{ width: "100%", maxWidth: 360, height: 10 }}
-      />
+      {Number.isFinite(progress) ? (
+        <div
+          role="progressbar"
+          aria-label="Audit progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(Math.min(100, Math.max(0, progress)))}
+          style={{
+            width: "100%",
+            maxWidth: 360,
+            height: 10,
+            borderRadius: 999,
+            backgroundColor: "var(--border-subtle)",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              width: `${Math.min(100, Math.max(0, progress))}%`,
+              height: "100%",
+              borderRadius: 999,
+              backgroundColor: "#3b82f6",
+              transition: "width 0.35s ease",
+            }}
+          />
+        </div>
+      ) : (
+        <progress
+          aria-label="Audit progress"
+          max="100"
+          style={{ width: "100%", maxWidth: 360, height: 10 }}
+        />
+      )}
       {Number.isFinite(progress) && (
         <span style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-          {progress}%
+          {Math.round(progress)}%
         </span>
       )}
     </div>
