@@ -186,8 +186,7 @@ dataset-quality-auditor/
 
 ## Future Work
 
-- Dataset drift comparison between two datasets (Phase 7).
-- Add a `LICENSE` file (MIT).
+- Dataset drift comparison between two datasets.
 - Paraphrase-aware duplicate detection and minimum search relevance cutoff / hybrid BM25 search.
 - Before/after health score preview in Fix Preview, plus one-click export of flagged rows.
 - Multi-format support (Parquet, Excel, JSONL) and persistent local audit history (SQLite).
