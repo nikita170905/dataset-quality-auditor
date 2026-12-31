@@ -1,7 +1,10 @@
 from typing import Any, Dict, List, Optional
 
+from services.text_service import LABEL_NOISE_SCORE_SLOPE
 
 MAX_REPORTED_PAIRS = 500  # keep in sync with detect_semantic_inconsistencies(max_pairs=...)
+CRITICAL_LABEL_NOISE_FRACTION = 40.0 / LABEL_NOISE_SCORE_SLOPE  # score < 60
+WARNING_LABEL_NOISE_FRACTION = 20.0 / LABEL_NOISE_SCORE_SLOPE   # score < 80
 
 
 def _has_real_text(text_result: dict | None) -> bool:
@@ -99,7 +102,7 @@ def generate_issues(tabular_result: dict, text_result: dict | None, score_breakd
         t_rows = int(text_result.get("label_noise_checked_rows", text_result.get("row_count", 1)))
         noise_fraction = noise_count / t_rows if t_rows > 0 else 0.0
         noise_check_succeeded = check_status.get("label_noise_issues", "completed") not in {"failed", "skipped"}
-        if noise_check_succeeded and noise_fraction > 0.133:  # label-noise score < 60 (dashboard 'Critical')
+        if noise_check_succeeded and noise_fraction > CRITICAL_LABEL_NOISE_FRACTION:  # label-noise score < 60 (dashboard 'Critical')
             issues.append(
                 {
                     "category": "Label Noise",
@@ -108,7 +111,7 @@ def generate_issues(tabular_result: dict, text_result: dict | None, score_breakd
                     "fix_suggestion": "Re-annotate flagged samples — review suggested_label column",
                 }
             )
-        elif noise_check_succeeded and noise_fraction > 0.067:  # label-noise score < 80 (dashboard 'Needs Attention')
+        elif noise_check_succeeded and noise_fraction > WARNING_LABEL_NOISE_FRACTION:  # label-noise score < 80 (dashboard 'Needs Attention')
             issues.append(
                 {
                     "category": "Label Noise",

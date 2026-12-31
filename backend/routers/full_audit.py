@@ -116,7 +116,7 @@ async def run_text_audits_parallel(
     embedding_cache: AuditEmbeddingCache | None = None,
     on_check_complete=None,
 ) -> tuple[list, list, dict, float | None, float | None, dict[str, str], dict | None, dict[str, str]]:
-    """Executes NLP and Cleanlab validation passes concurrently across separate worker threads.
+    """Executes NLP validation passes concurrently across separate worker threads.
 
     Args:
         df: The target pandas DataFrame.

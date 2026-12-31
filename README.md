@@ -12,10 +12,10 @@ A free, local dataset health auditor built with **FastAPI** and **React**. Uploa
   - **Semantic inconsistencies**: near-duplicate texts with conflicting labels.
   - **Spurious correlations**: chi-square tokens over-represented in each class (HTML stripped).
   - **Domain suitability** *(optional)*: compares dataset topics to your project intent.
-  - Works without a text column by serializing row features (marked low confidence and excluded from the grade).
+  - Full Audit only (not used with a separate test CSV or split column): works without a text column by serializing row features (marked low confidence and excluded from the grade).
 - **Text Duplicates & Train/Test Leakage** — separately reports exact, normalized, and embedding near-identical wording pairs (cosine ≥ 0.92). Supports an optional test CSV or split column under **Advanced**; keeps duplicate groups together in cross-validation folds.
 - **Schema Validation & Outliers** — inferred patterns never trigger errors; confirmed JSON rules under **Advanced** report violations and warn (`column_not_found`) on missing non-required columns. Flags numeric and text-length 1.5xIQR outliers for review without altering rows.
-- **Data Profiling** — read-only per-column stats (types, missing/distinct counts, top values, numeric quartiles/std/zeros/negatives/non-finite counts, text lengths, datetime bounds).
+- **Data Profiling** — read-only per-column stats (types, missing/distinct counts, top values, numeric quartiles/std/zeros/negatives/non-finite counts, text lengths).
 - **Non-Destructive Fix Preview** — simulates trimming whitespace, dropping ID-aware duplicates, filling missing values (`median`/`mode`/`constant`), dropping missing rows, or dropping high-missing columns on a **copy**, with before/after counts and an optional separate `cleaned_preview.csv` download. The original upload is never modified.
 - **Ask Your Dataset** — hybrid **Qdrant** vector + pure-Python **BM25** search reranked locally with `ms-marco-MiniLM-L-6-v2`, with a relevance cutoff (`MIN_RERANK_LOGIT = -5.5`, cosine fallback `0.25`) so off-topic queries don't return weak filler rows. Cleans `<br />` tags, hides duplicate results, and shortens long rows with **Show more**.
 - **Clear, Minimal Dashboard** — finding-first score cards with consistent `rows checked` counts, short warnings only on affected cards, hidden empty/zero-count sections, collapsible review panels, CRITICAL train/test leakage issues, friendly HTTP `413` upload errors, and **real per-check SSE progress** during full audits.
@@ -150,8 +150,8 @@ dataset-quality-auditor/
 │   │   ├── schema_service.py           # Upload column auto-detection
 │   │   ├── scorer.py                   # Health score & grade calculation
 │   │   ├── advisor.py                  # Prioritized issues & remediation plans
-│   │   └── rag_service.py              # In-memory Qdrant indexing & reranking
-│   └── tests/                          # Unit & router tests (79 total with benchmarks/)
+│   │   └── rag_service.py              # Hybrid Qdrant + BM25 search, reranking & cutoff
+│   └── tests/                          # Unit & router tests (82 total with benchmarks/)
 ├── benchmarks/                         # Label-noise & performance benchmarks + reports
 └── frontend/
     └── src/
@@ -176,6 +176,7 @@ dataset-quality-auditor/
 
 - **Many-class label noise**: the 20-class benchmark (`twenty_newsgroups`) flagged 24.5% of clean rows at the `0.25` cutoff. Affected cards show a low-confidence warning at ≥ 10 classes.
 - **No paraphrase duplicate detection**: embedding matches (cosine ≥ 0.92) detect near-identical wording, not paraphrases.
+- **Local model downloads on cache miss**: `all-MiniLM-L6-v2` and `ms-marco-MiniLM-L-6-v2` run locally once cached, but fetch from Hugging Face Hub on first run unless `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` are set.
 - **In-memory only**: uploaded CSVs and the Qdrant/BM25 index reset on server restart.
 - **Local dev setup**: no auth/rate limiting; API URL (`localhost:8000`) and CORS ports (`5173`/`5174`) are hard-coded.
 - **Scope**: CSV files and single-label classification only. Large text checks use stratified sampling (see caps above).
@@ -187,6 +188,6 @@ dataset-quality-auditor/
 ## Future Work
 
 - Dataset drift comparison between two datasets.
-- Paraphrase-aware duplicate detection and minimum search relevance cutoff / hybrid BM25 search.
+- Paraphrase-aware duplicate detection.
 - Before/after health score preview in Fix Preview, plus one-click export of flagged rows.
-- Multi-format support (Parquet, Excel, JSONL) and persistent local audit history (SQLite).
+- Multi-format support (Excel, JSONL) and persistent local audit history (SQLite).

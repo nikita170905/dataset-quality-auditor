@@ -153,9 +153,17 @@ def compute_health_score(tabular_result: dict, text_result: dict | None) -> dict
         grade = "C"
     text_is_synthetic = text_result is not None and text_result.get("text_is_synthetic")
     optional_checks = {"domain_relevance", "train_test_leakage"}
-    text_checks_incomplete = text_result is not None and not text_is_synthetic and any(
-        status == "failed" or (status == "skipped" and check not in optional_checks)
-        for check, status in text_result.get("check_status", {}).items()
+    domain_failed = (
+        text_result is not None
+        and not text_is_synthetic
+        and text_result.get("domain_check_status") == "failed"
+    )
+    text_checks_incomplete = text_result is not None and not text_is_synthetic and (
+        domain_failed
+        or any(
+            status == "failed" or (status == "skipped" and check not in optional_checks)
+            for check, status in text_result.get("check_status", {}).items()
+        )
     )
     if (
         (sub_score_label_noise is None or sub_score_semantic is None) and not text_is_synthetic

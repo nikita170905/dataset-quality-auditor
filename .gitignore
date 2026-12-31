@@ -44,6 +44,8 @@ benchmarks/verify_*
 tune_cutoff.py
 dataset_audit_report.json
 PROJECT_LOG.md
+ARCHITECTURE_GUIDE.md
+DEEP_TECHNICAL_ANALYSIS.md
 old/
 
 

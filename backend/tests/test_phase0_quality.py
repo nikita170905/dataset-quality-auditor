@@ -621,3 +621,28 @@ def test_streaming_full_audit_emits_real_per_check_progress(monkeypatch):
     assert events[0]["progress"] < 30
     all_progress = [event["progress"] for event in events]
     assert all_progress == sorted(all_progress)
+
+
+def test_failed_domain_relevance_makes_grade_incomplete():
+    base_text = {
+        "row_count": 100,
+        "label_noise_issues": [],
+        "semantic_inconsistencies": [],
+        "label_noise_score": 100.0,
+        "semantic_consistency_score": 100.0,
+        "check_status": {
+            "semantic_inconsistencies": "completed",
+            "label_noise_issues": "completed",
+            "spurious_correlations": "completed",
+            "semantic_consistency_score": "completed",
+            "label_noise_score": "completed",
+            "text_duplicate_analysis": "completed",
+            "train_test_leakage": "skipped",
+        },
+    }
+
+    skipped = compute_health_score(_tabular_result(), {**base_text, "domain_check_status": "skipped"})
+    failed = compute_health_score(_tabular_result(), {**base_text, "domain_check_status": "failed"})
+
+    assert skipped["grade"] == "A"
+    assert failed["grade"] == "Incomplete"

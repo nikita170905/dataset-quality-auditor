@@ -79,6 +79,15 @@ const styles = {
     fontWeight: 600,
     fontSize: "0.9rem",
   },
+  optionalBadge: {
+    marginLeft: "0.45rem",
+    padding: "0.1rem 0.45rem",
+    borderRadius: 999,
+    border: "1px solid var(--border-color)",
+    color: "var(--text-secondary)",
+    fontSize: "0.72rem",
+    fontWeight: 500,
+  },
 };
 
 function AuditForm({

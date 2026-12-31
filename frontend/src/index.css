@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg-app: #000000;
   --bg-surface: #111111;
   --bg-input: #111111;
@@ -17,22 +17,6 @@
   --min-tap-target: 44px;         /* WCAG 2.5.5 touch target minimum standards */
   --content-max-width: 960px;
   --spacing-base: clamp(12px, 3vw, 24px);
-}
-
-[data-theme='dark'], .dark {
-  --bg-app: #000000;
-  --bg-surface: #111111;
-  --bg-input: #111111;
-  --border-color: #222222;
-  --border-subtle: #222222;
-  --text-primary: #ffffff;
-  --text-secondary: #888888;
-  --color-green: #10b981;
-  --color-amber: #f59e0b;
-  --color-yellow: var(--color-amber);
-  --color-red: #ef4444;
-  --color-brand: #ffffff;
-  --color-brand-hover: #dddddd;
 }
 
 /* ── Mobile-first layout base resetting matrix ── */

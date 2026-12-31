@@ -212,18 +212,6 @@ function Workspace() {
             paddingBottom: "1rem",
           }}
         >
-          {/* Universal Theme Mode Controller Segment Element */}
-          <div
-            style={{
-              position: "absolute",
-              top: 0,
-              right: 0,
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-          </div>
-
           <div style={{ textAlign: "center", marginTop: "1rem" }}>
             <h1
               style={{
@@ -253,6 +241,7 @@ function Workspace() {
         </header>
 
         <section
+          className="steps-bar"
           style={{
             display: "flex",
             alignItems: "center",

@@ -437,7 +437,7 @@ function HealthDashboard({ result, projectIntent }) {
           )}
         </div>
 
-        <div style={cardStyles.grid}>
+        <div className="score-breakdown-grid" style={cardStyles.grid}>
           {metrics.map((metric) => {
             const status = checkStatus[metric.statusKey] ?? (metric.score == null ? "skipped" : "completed");
             const available = status === "completed" && metric.score != null;
@@ -555,6 +555,7 @@ function HealthDashboard({ result, projectIntent }) {
       )}
 
       <div
+        className="issues-download-grid"
         style={{
           display: "grid",
           gap: "1rem",

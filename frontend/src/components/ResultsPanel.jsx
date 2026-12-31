@@ -268,8 +268,8 @@ const getStatusBadge = (value, type) => {
     return badgeStyles.danger;
   }
   if (type === "imbalance") {
-    if (value <= 1.5) return badgeStyles.success;
-    if (value <= 4.0) return badgeStyles.warning;
+    if (value <= 3.0) return badgeStyles.success;
+    if (value <= 10.0) return badgeStyles.warning;
     return badgeStyles.danger;
   }
   return badgeStyles.warning;
@@ -321,7 +321,13 @@ function ResultsPanel({ result, labelColumn = null }) {
             <p style={styles.summaryLabel}>Imbalance Ratio</p>
             <p style={styles.summaryValue}>{result.imbalance_ratio}</p>
             <span style={{ ...badgeStyles.base, ...getStatusBadge(result.imbalance_ratio, "imbalance") }}>
-              {result.imbalance_ratio <= 1.5 ? "Healthy" : result.imbalance_ratio <= 4.0 ? "Warning" : "Risk"}
+              {result.imbalance_ratio <= 3.0
+                ? "Healthy"
+                : result.imbalance_ratio <= 5.0
+                ? "Info"
+                : result.imbalance_ratio <= 10.0
+                ? "Warning"
+                : "Risk"}
             </span>
           </div>
           <div
